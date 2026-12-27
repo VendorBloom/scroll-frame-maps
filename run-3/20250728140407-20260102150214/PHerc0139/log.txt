@@ -1,0 +1,46 @@
+PHerc0139: 20250728140407-9.362um-1.2m-113keV-masked.zarr to 20260102150214-2.399um-0.2m-78keV-masked.zarr
+  step open, old [20974, 6621, 6621], new [76953, 26511, 26511], coarse [32.0, 128.0], seconds 0.6
+  step plain guess, likeness -1.0, seconds 3.6
+  step all turns and flips, best (1.0, 1.0, 150), likeness 0.967, next 0.963, seconds 35.2
+  step level x8, blocks 200, usable 199, agree 199, median 4.06, ncc 0.885, seconds 49.5
+  step level x2, blocks 200, usable 193, agree 191, median 3.92, ncc 0.957, seconds 68.8
+  step full resolution, blocks 600, usable 552, used 238, held_out 109, median 3.7622, p90 16.0762, ncc 0.95, seconds 494.2
+### PHerc0139 20250728140407 to 20260102150214: NOT PASSED
+- not passed: held-out median 3.7622 over 0.3
+- not passed: held-out 90th percentile 16.0762 over 1.0
+- held-out blocks 109 of 120 in 5 layers: median **3.7622**, p90 **16.0762**, max 18.5493 voxels; over 1 voxel: 98
+- fitted on 238 of 443 blocks, median 3.3575
+- same blocks without a map: median 10317.4218, max 19150.6022; slices only stretched: median 9798.8253, max 18557.3283
+- scale x y z [0.996605, 0.99639, 0.99675], largest tilt 2.2876 degrees, mirrored False, likeness 0.951, refused blocks {'empty in the new volume': 1, 'empty in the old volume': 12, 'not alike': 2, 'two readings differ': 33}
+- against the published map: apart median **4.7459**, p90 11.4968, max **14.1493** voxels; their error on our held-out blocks: median 4.8073, p90 6.6012
+- reserved highest third: old z from 13982.7, new z from 51750.7 to 52019.4
+
+|layer|old z|blocks|held out|off x|off y|off z|median error|
+|---|---|---|---|---|---|---|---|
+|0|1972|23||-5.468|-3.848|-1.265|6.794|
+|1|2679|23||-4.232|-2.861|0.202|5.614|
+|2|3520|21|yes|-2.882|-2.04|0.041|3.678|
+|3|4202|18||-0.874|-1.453|-0.863|2.442|
+|4|5034|18||-0.956|-0.189|-0.993|1.805|
+|5|5779|20||0.212|0.278|-0.569|1.792|
+|6|6440|22||0.176|0.326|0.022|1.486|
+|7|7185|22|yes|0.769|0.437|0.171|1.672|
+|8|7949|23||0.773|0.522|0.459|1.484|
+|9|8715|22||0.695|0.682|0.835|1.671|
+|10|9489|22||1.187|0.942|0.797|2.307|
+|11|10182|20||1.862|0.431|0.901|2.759|
+|12|10923|19|yes|1.375|0.394|0.655|2.052|
+|13|11595|23||0.695|0.153|0.844|1.299|
+|14|12501|24||-0.131|-0.272|0.237|1.268|
+|15|13264|24||-1.42|-0.685|-0.808|2.181|
+|16|14074|24||-1.856|-1.095|-1.423|3.138|
+|17|14730|24|yes|-3.576|-1.481|-3.06|5.649|
+|18|15446|23||-4.852|-3.34|-4.01|7.141|
+|19|16080|24||-5.238|-4.525|-5.608|8.936|
+|20|16986|24||-3.661|-5.077|-7.796|10.058|
+|21|17633|23||-4.79|-7.042|-9.521|13.285|
+|22|18345|23|yes|-4.75|-9.455|-11.522|15.985|
+|23|19180|20||-3.714|-11.654|-15.981|19.827|
+|24|19892|23||-3.415|-14.093|-15.834|21.455|
+
+written to out/20250728140407-20260102150214/PHerc0139

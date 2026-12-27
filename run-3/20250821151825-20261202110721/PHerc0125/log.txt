@@ -1,0 +1,43 @@
+PHerc0125: 20250821151825-9.362um-1.2m-113keV-masked.zarr to 20261202110721-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr
+  step open, old [20840, 8387, 8387], new [20976, 8387, 8387], coarse [32.0, 32.0], seconds 2.1
+  step plain guess, likeness 0.988, seconds 8.0
+  step level x8, blocks 200, usable 200, agree 200, median 0.33, ncc 0.972, seconds 31.9
+  step level x2, blocks 200, usable 199, agree 199, median 0.39, ncc 0.974, seconds 64.1
+  step full resolution, blocks 600, usable 573, used 428, held_out 118, median 0.2942, p90 0.611, ncc 0.933, seconds 650.3
+### PHerc0125 20250821151825 to 20261202110721: PASSED
+- held-out blocks 118 of 120 in 5 layers: median **0.2942**, p90 **0.611**, max 1.4671 voxels; over 1 voxel: 6
+- fitted on 428 of 455 blocks, median 0.3059
+- same blocks without a map: median 29.2799, max 50.652; slices only stretched: median 42.7713, max 73.393
+- scale x y z [0.99988, 0.999879, 1.002765], largest tilt 0.0023 degrees, mirrored False, likeness 0.934, refused blocks {'empty in the old volume': 9, 'two readings differ': 18}
+- against the published map: apart median **0.1174**, p90 0.2796, max **0.4085** voxels; their error on our held-out blocks: median 0.2636, p90 0.6375
+- reserved highest third: old z from 13893.3, new z from 13929.8 to 13930.1
+
+|layer|old z|blocks|held out|off x|off y|off z|median error|
+|---|---|---|---|---|---|---|---|
+|0|1273|20||-0.816|-0.022|0.365|0.942|
+|1|2294|21||0.146|-0.02|0.154|0.29|
+|2|3024|24|yes|0.169|0.014|0.044|0.261|
+|3|3675|23||0.149|0.024|0.055|0.258|
+|4|4448|24||0.126|-0.013|-0.027|0.239|
+|5|5234|23||0.188|0.03|-0.127|0.236|
+|6|6080|24||0.137|-0.007|-0.185|0.284|
+|7|6935|22|yes|0.083|-0.013|-0.251|0.363|
+|8|7760|23||-0.052|-0.01|-0.212|0.352|
+|9|8523|22||0.078|-0.04|-0.333|0.402|
+|10|9192|19||0.083|0.01|-0.37|0.426|
+|11|10048|21||-0.041|0.01|-0.435|0.512|
+|12|10896|24|yes|0.097|0.003|0.481|0.534|
+|13|11659|22||0.066|-0.01|0.442|0.463|
+|14|12432|24||0.043|-0.024|0.343|0.413|
+|15|13203|23||0.083|0.028|0.265|0.321|
+|16|14026|24||0.064|0.022|0.277|0.35|
+|17|14741|24|yes|0.01|-0.032|0.145|0.208|
+|18|15530|24||0.057|0.013|0.137|0.195|
+|19|16437|24||0.069|-0.001|0.053|0.186|
+|20|17130|24||0.017|0.017|0.012|0.127|
+|21|17936|24||0.037|0.015|-0.043|0.149|
+|22|18650|24|yes|0.014|-0.057|-0.113|0.182|
+|23|19497|23||0.069|-0.025|-0.19|0.241|
+|24|20165|23||0.043|-0.023|-0.19|0.245|
+
+written to out/20250821151825-20261202110721/PHerc0125
