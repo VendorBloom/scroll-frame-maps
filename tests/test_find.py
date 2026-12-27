@@ -34,7 +34,7 @@ def test_known_map_is_found(name, tmp_path):
     a, b = pair(truth, SHAPE, shape_b, seed=5)
     old, new = write_old(tmp_path / "old.zarr", a), write_new(tmp_path / "new.zarr", b)
     result = find(old, new, wanted=Settings(**SMALL))
-    assert result.matrix_facts["passed"] and result.fine_facts["passed"], result.matrix_facts
+    assert result.matrix_facts["grade"] == result.fine_facts["grade"] == "A", result.matrix_facts
     error = worst_error(result.matrix, truth, SHAPE)
     print(f"{name}: worst corner {error:.3f} voxel, held-out median {result.matrix_facts['held_out']['median']}, "
           f"fine {result.fine_facts['held_out']['median']}")
@@ -82,14 +82,14 @@ def bent_pair(tmp_path, size, period):
 
 
 def test_a_smooth_bend_is_followed_by_the_fine_map_only(tmp_path):
-    old, new, truth, bend = bent_pair(tmp_path, 3.0, 260)
+    old, new, truth, bend = bent_pair(tmp_path, 5.0, 260)
     result = find(old, new, wanted=Settings(**SMALL))
     held = [f for f in result.blocks if f["held_out"] and f["why"] is None]
     p = np.array([f["centre"] for f in held])
     want = apply(truth, p) + np.array([bend(v) for v in p])
     error = np.linalg.norm(result.fine.there(p) - want, axis=1)
     print("matrix", result.matrix_facts["held_out"], "fine", result.fine_facts["held_out"], "true", np.median(error))
-    assert not result.matrix_facts["passed"] and result.fine_facts["passed"]
+    assert not result.matrix_facts["passed"] and result.fine_facts["grade"] == "A"
     assert np.median(error) < 0.15
     assert np.abs(result.fine.back(result.fine.there(p)) - p).max() < 1e-6
 
@@ -122,16 +122,18 @@ def test_the_helix_of_a_wrong_pitch_is_found_and_written_down():
     axis = [4000.0, 4100.0]
     m = np.array([[1.0033, 0, 0, 12], [0, 1, 0.0001, 3], [0, -0.0001, 1, -2]])
     turn = np.mod(np.arctan2(p[:, 1] - axis[0], p[:, 2] - axis[1]) / (2 * np.pi) - p[:, 0] / 1050.0 - 0.3, 1)
-    height = 2.5 * (turn - 0.5)
-    slow = 0.4 * np.sin(p[:, 0] / 9000)
-    q = apply(m, p) + np.column_stack([height + slow, slow, 0 * slow]) + rng.normal(0, 0.05, p.shape)
+    height, around = 2.5 * (turn - 0.5), 0.5 * (turn - 0.5)
+    y, x = p[:, 1] - axis[0], p[:, 2] - axis[1]
+    slow, r = 0.4 * np.sin(p[:, 0] / 9000), np.hypot(y, x)
+    q = apply(m, p) + rng.normal(0, 0.05, p.shape) + \
+        np.column_stack([height + slow, slow + around * x / r, -around * y / r])
     layer = (p[:, 0] / 500).astype(int)
     out = layer % 5 == 2
     fine, facts = fit_fine(p[~out], q[~out], layer[~out], least_absolute(p[~out], q[~out]), axis)
     error = np.linalg.norm(fine.there(p[out]) - q[out], axis=1)
     print(facts, np.percentile(error, [50, 90]))
     assert abs(facts["helix"]["pitch"] - 1050) < 1 and facts["step"] is None
-    assert np.median(error) < 0.12 and np.percentile(error, 90) < 0.25
+    assert np.median(error) < 0.12 and np.percentile(error, 90) < 0.2
     again = FineMap.read(json.loads(json.dumps(fine.record("1", "2"))))
     assert np.abs(again.there(p) - fine.there(p)).max() < 1e-4
 

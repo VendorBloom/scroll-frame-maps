@@ -2,23 +2,25 @@
 
     fine(p) = M p + D(p) + the terms the blocks ask for
 
-D is a smooth bend, a regularised thin-plate spline D(p) = [1 u] A + sum_i w_i * -|u - c_i|, u = (p - centre) / scale.
-That is the `deformation` of the Vesuvius project's transform files (transform_schema.json from version 1.2.0 on; the
-model is the villa authors', this code is written anew). The terms describe how a reconstruction goes wrong:
+D is a smooth bend, a regularised thin-plate spline D(p) = [1 u] A + sum_i w_i * -|u - c_i|, u = (p - centre) / scale:
+the model that the Vesuvius project's own registration uses for its deformations, written anew. The terms describe how
+a reconstruction goes wrong:
 
-* Helix: a helical scan reconstructed with a slightly wrong pitch puts each place too high or too low by an amount that
-  depends on where it lies on the screw line: it grows along one turn, then jumps back. In the first and the last turn
-  the reconstruction uses one fixed set of views, so there the screw stands still and the slices are not stretched.
+* Helix: a helical scan reconstructed with a slightly wrong pitch puts each place too high or too low, and turned a
+  little, by an amount that depends on where it lies on the screw line: it grows along one turn, then jumps back. In
+  the first and the last turn the reconstruction uses one fixed set of views, so there the screw stands still and the
+  slices are not stretched.
 * Step: at one height the volume lacks slices, or has some twice.
 * Rings: a shift that depends on the distance from the rotation axis (a tilted or shifted detector).
 
 Which terms are used, and how stiff the bend is, gets decided by leaving out whole layers of the *fitted* blocks in
-turn. The layers held out for the report take no part in any choice made here. Points are (z, y, x)."""
+turn. The layers held out for the report take no part in any choice made here. Points are (z, y, x). The shift within
+a slice is kept as one complex number, x + iy, so that "outwards" and "around" stay the same numbers all around."""
 
 from __future__ import annotations
 
 import numpy as np
-from scipy.linalg import lu_factor, lu_solve
+from scipy.linalg import cho_factor, cho_solve
 from scipy.spatial import cKDTree
 from scipy.spatial.distance import cdist
 
@@ -35,78 +37,113 @@ def hats(at, count):
     return out
 
 
-def bending(count):
+def both(a, b):
+    """Every product of a column of a with a column of b: weights for a table with two sides."""
+    return (a[:, :, None] * b[:, None, :]).reshape(len(a), -1)
+
+
+def bending(count, other=None):
     """The penalty for a table that is not straight between its nodes, and a trifle for not being zero, because a
-    table that is the same everywhere cannot be told from the matrix."""
+    table that is the same everywhere cannot be told from the matrix. `other`: nodes along a second side."""
     d = np.diff(np.eye(count), 2, axis=0)
-    return d.T @ d + 1e-3 * np.eye(count)
+    one = d.T @ d
+    if other is None:
+        return one + 1e-3 * np.eye(count)
+    e = np.diff(np.eye(other), 2, axis=0)
+    return np.kron(one, np.eye(other)) + np.kron(np.eye(count), e.T @ e) + 1e-2 * np.eye(count * other)
 
 
-class Helix:
-    kind, nodes = "helix", 24
+def blocks(*parts):
+    """Square matrices along the diagonal of one."""
+    size = sum(len(p) for p in parts)
+    out, at = np.zeros((size, size)), 0
+    for p in parts:
+        out[at:at + len(p), at:at + len(p)] = p
+        at += len(p)
+    return out
 
-    def __init__(self, axis_yx, pitch, jump, low=-1e9, high=1e9):
-        self.axis_yx, self.pitch, self.jump, self.low, self.high = \
-            np.asarray(axis_yx, float), float(pitch), float(jump), float(low), float(high)
+
+class Around:
+    """Distance from the rotation axis, 0 to 1, and direction from it, as a complex number of size 1."""
+
+    def __init__(self, axis_yx, radius):
+        self.axis_yx, self.radius = np.asarray(axis_yx, float), float(radius)
+
+    def polar(self, p):
+        w = p[:, 2] - self.axis_yx[1] + 1j * (p[:, 1] - self.axis_yx[0])
+        r = np.abs(w)
+        return r / self.radius, w / np.maximum(r, 1e-6)
+
+    def numbers(self):
+        return {"axis_yx": self.axis_yx.tolist(), "radius": self.radius}
+
+
+class Helix(Around):
+    kind, nodes, coarse, rings = "helix", 24, 12, 5
+
+    def __init__(self, axis_yx, radius, pitch, jump, low=-1e9, high=1e9):
+        super().__init__(axis_yx, radius)
+        self.pitch, self.jump, self.low, self.high = float(pitch), float(jump), float(low), float(high)
 
     def phase(self, p):
         """The place on the screw line, 0 to 1 from one side of the jump to the other."""
-        angle = np.arctan2(p[:, 1] - self.axis_yx[0], p[:, 2] - self.axis_yx[1]) / (2 * np.pi)
-        return np.mod(angle - np.clip(p[:, 0], self.low, self.high) / self.pitch - self.jump, 1.0)
+        turn = np.angle(self.polar(p)[1]) / (2 * np.pi)
+        return np.mod(turn - np.clip(p[:, 0], self.low, self.high) / self.pitch - self.jump, 1.0)
 
-    def columns(self, p):
-        ends = [np.minimum(p[:, 0] - self.low, 0) / 1000, np.maximum(p[:, 0] - self.high, 0) / 1000]
-        return np.column_stack([hats(self.phase(p), self.nodes)] + ends)
+    def ends(self, p):
+        return np.column_stack([np.minimum(p[:, 0] - self.low, 0), np.maximum(p[:, 0] - self.high, 0)]) / 1000
 
-    def penalty(self):
-        out = np.zeros((self.nodes + 2,) * 2)
-        out[:self.nodes, :self.nodes] = bending(self.nodes)
-        out[self.nodes:, self.nodes:] = 1e-3 * np.eye(2)
-        return out
+    def height(self, p):
+        at = self.phase(p)
+        return np.column_stack([hats(at, self.nodes), self.ends(p),
+                                both(hats(at, self.coarse), hats(self.polar(p)[0], self.rings))])
+
+    def plane(self, p):
+        r, out = self.polar(p)
+        return both(hats(self.phase(p), self.coarse), hats(r, self.rings)[:, 1:]) * out[:, None]
+
+    def penalties(self):
+        return blocks(bending(self.nodes), 1e-3 * np.eye(2), bending(self.coarse, self.rings)), \
+            bending(self.coarse, self.rings - 1)
 
     def numbers(self):
-        return {"axis_yx": self.axis_yx.tolist(), "pitch": self.pitch, "jump": self.jump, "low": self.low,
-                "high": self.high}
+        return super().numbers() | {"pitch": self.pitch, "jump": self.jump, "low": self.low, "high": self.high}
 
 
 class Step:
     kind = "step"
 
     def __init__(self, height):
-        self.height = float(height)
+        self.at = float(height)
 
-    def columns(self, p):
-        return (p[:, :1] > self.height).astype(float)
+    def height(self, p):
+        return (p[:, :1] > self.at).astype(float)
 
-    def penalty(self):
-        return 1e-3 * np.eye(1)
+    plane = height
+
+    def penalties(self):
+        return 1e-3 * np.eye(1), 1e-3 * np.eye(1)
 
     def numbers(self):
-        return {"height": self.height}
+        return {"height": self.at}
 
 
-class Rings:
+class Rings(Around):
     kind, nodes = "rings", 12
 
-    def __init__(self, axis_yx, radius):
-        self.axis_yx, self.radius = np.asarray(axis_yx, float), float(radius)
+    def height(self, p):
+        r, out = self.polar(p)
+        table = hats(r, self.nodes)
+        return np.column_stack([table, table[:, 1:] * out.real[:, None], table[:, 1:] * out.imag[:, None]])
 
-    def columns(self, p):
-        y, x = p[:, 1] - self.axis_yx[0], p[:, 2] - self.axis_yx[1]
-        r = np.hypot(y, x)
-        table = hats(r / self.radius, self.nodes)
-        # Once as it is (height), once along each direction from the axis (outwards, and to one side).
-        return np.column_stack([table, table * (y / np.maximum(r, 1))[:, None], table * (x / np.maximum(r, 1))[:, None]])
+    def plane(self, p):
+        r, out = self.polar(p)
+        table = hats(r, self.nodes)
+        return np.column_stack([table, table[:, 1:] * out[:, None], table[:, 1:] * out.conj()[:, None]])
 
-    def penalty(self):
-        one = bending(self.nodes)
-        out = np.zeros((3 * self.nodes,) * 2)
-        for k in range(3):
-            out[k * self.nodes:(k + 1) * self.nodes, k * self.nodes:(k + 1) * self.nodes] = one
-        return out
-
-    def numbers(self):
-        return {"axis_yx": self.axis_yx.tolist(), "radius": self.radius}
+    def penalties(self):
+        one = blocks(bending(self.nodes), bending(self.nodes - 1), bending(self.nodes - 1))
+        return one, one
 
 
 KINDS = {t.kind: t for t in (Helix, Step, Rings)}
@@ -120,34 +157,36 @@ class Bend:
         self.centre = self.points.mean(0) if centre is None else np.asarray(centre, float)
         self.scale = float(np.linalg.norm(self.points - self.centre, axis=1).max()) if scale is None else float(scale)
         self.stiff, self.terms = float(stiff), list(terms)
-        u, n = self._unit(self.points), len(self.points)
-        side = self._side(self.points)
-        k = side.shape[1]
-        system = np.zeros((n + k, n + k))
-        near = -cdist(u, u)
-        system[:n, n:], system[n:, :n] = side, side.T
+        n, up, flat = len(self.points), self._side(self.points, "height"), self._side(self.points, "plane")
         # The tables are held together by a penalty of a few percent of what the blocks say about them.
-        at, know = 4, n / (self.stiff + 0.3)
-        for term in self.terms:
-            size = term.penalty().shape[0]
-            system[n + at:n + at + size, n + at:n + at + size] = -0.02 * know / size * term.penalty()
-            at += size
-        system[n + 1:n + 4, n + 1:n + 4] -= 1e-9 * np.eye(3)
-        right = np.zeros((n + k, 3))
-        right[:n] = off
-        weight = np.ones(n)
+        know = 0.02 * n / (self.stiff + 0.3)
+        hold = [blocks(1e-9 * np.eye(4), *[know / len(t.penalties()[k]) * t.penalties()[k] for t in self.terms])
+                for k in (0, 1)]
+        near = 2.5 - cdist(self._unit(self.points), self._unit(self.points))  # the 2.5 falls out: the weights sum to 0
+        right = np.column_stack([up, flat.real, flat.imag, off])
+        want = [off[:, 0], off[:, 2] + 1j * off[:, 1]]
+        weight, a, b = np.ones(n), up.shape[1], flat.shape[1]
         for _ in range(rounds):  # blocks far from what the rest says count less and less
-            system[:n, :n] = near + np.diag(self.stiff / weight)
-            solved = lu_solve(lu_factor(system), right)
-            left = np.linalg.norm(self.stiff / weight[:, None] * solved[:n], axis=1)
+            solved = cho_solve(cho_factor(near + np.diag(self.stiff / weight), check_finite=False), right,
+                               check_finite=False)
+            parts = [(up, solved[:, :a], solved[:, a + 2 * b], hold[0], want[0]),
+                     (flat, solved[:, a:a + b] + 1j * solved[:, a + b:a + 2 * b],
+                      solved[:, a + 2 * b + 2] + 1j * solved[:, a + 2 * b + 1], hold[1], want[1])]
+            self.sides, pull = [], []
+            for side, eased, value, held, _ in parts:
+                t = side.conj().T
+                found = np.linalg.solve(t @ eased + held, t @ value)
+                self.sides.append(found)
+                pull.append(value - eased @ found)
+            self.weights = np.column_stack([pull[0], pull[1].imag, pull[1].real])
+            left = np.linalg.norm(self.stiff / weight[:, None] * self.weights, axis=1)
             weight = 1 / np.maximum(1, left / max(3 * np.median(left), 0.05))
-        self.weights, self.side = solved[:n], solved[n:]
 
     def _unit(self, p):
         return (p - self.centre) / self.scale
 
-    def _side(self, p):
-        return np.column_stack([np.ones(len(p)), self._unit(p)] + [t.columns(p) for t in self.terms])
+    def _side(self, p, what):
+        return np.column_stack([np.ones(len(p)), self._unit(p)] + [getattr(t, what)(p) for t in self.terms])
 
     def __call__(self, p):
         p = np.asarray(p, float)
@@ -155,17 +194,19 @@ class Bend:
         out, ends = np.empty_like(flat), self._unit(self.points)
         for k in range(0, len(flat), 20000):
             part = flat[k:k + 20000]
-            out[k:k + 20000] = self._side(part) @ self.side - cdist(self._unit(part), ends) @ self.weights
+            plane = self._side(part, "plane") @ self.sides[1]
+            out[k:k + 20000] = np.column_stack([self._side(part, "height") @ self.sides[0], plane.imag, plane.real]) \
+                - cdist(self._unit(part), ends) @ self.weights
         return out.reshape(p.shape)
 
-    def table(self, kind):
-        """The fitted numbers of a term."""
-        at = 4
+    def fitted(self, kind):
+        """The fitted numbers of a term: (height, plane), or None if it is not used."""
+        at = [4, 4]
         for term in self.terms:
-            size = term.penalty().shape[0]
+            size = [len(q) for q in term.penalties()]
             if term.kind == kind:
-                return self.side[at:at + size]
-            at += size
+                return [side[i:i + n] for side, i, n in zip(self.sides, at, size)]
+            at = [i + n for i, n in zip(at, size)]
         return None
 
 
@@ -194,14 +235,17 @@ class FineMap:
                 "matrix_xyz": np.hstack([self.matrix[::-1, :3][:, ::-1], self.matrix[::-1, 3:]]).tolist(),
                 "bend_zyx": {"centre": b.centre.tolist(), "scale": b.scale, "stiffness": b.stiff,
                              "points": np.round(b.points, 2).tolist(), "weights": np.round(b.weights, 7).tolist(),
-                             "side": np.round(b.side, 7).tolist(),
+                             "height": np.round(b.sides[0], 7).tolist(),
+                             "plane_x": np.round(b.sides[1].real, 7).tolist(),
+                             "plane_y": np.round(b.sides[1].imag, 7).tolist(),
                              "terms": [{"kind": t.kind} | t.numbers() for t in b.terms]}}
 
     @classmethod
     def read(cls, data):
         m, d = np.asarray(data["matrix_xyz"], float), data["bend_zyx"]
         bend = Bend.__new__(Bend)
-        bend.points, bend.weights, bend.side = (np.asarray(d[k], float) for k in ("points", "weights", "side"))
+        bend.points, bend.weights = np.asarray(d["points"], float), np.asarray(d["weights"], float)
+        bend.sides = [np.asarray(d["height"], float), np.asarray(d["plane_x"]) + 1j * np.asarray(d["plane_y"])]
         bend.centre, bend.scale, bend.stiff = np.asarray(d["centre"], float), float(d["scale"]), float(d["stiffness"])
         bend.terms = [KINDS[t["kind"]](**{k: v for k, v in t.items() if k != "kind"}) for t in d["terms"]]
         return cls(np.hstack([m[::-1, :3][:, ::-1], m[::-1, 3:]]), bend)
@@ -236,72 +280,76 @@ def background(p, axis_yx):
     return np.column_stack([np.ones(len(p)), z, z**2, z**3, y, x, y * y + x * x])
 
 
-def left_over(columns, v, penalty=None, cap=None):
+def left_over(columns, v, cap=1.5):
     """Mean distance that a least-squares fit of these columns leaves, large ones capped."""
-    a = columns.T @ columns
-    a = a + 1e-6 * np.trace(a) / len(a) * np.eye(len(a)) + (0 if penalty is None else penalty)
-    left = np.abs(v - columns @ np.linalg.solve(a, columns.T @ v))
-    return float(np.mean(left if cap is None else np.minimum(left, cap)))
+    t = columns.conj().T
+    a = t @ columns
+    a = a + 1e-6 * np.trace(a).real / len(a) * np.eye(len(a))
+    left = np.abs(v - columns @ np.linalg.solve(a, t @ v))
+    return float(np.mean(np.minimum(left, cap)))
 
 
-def find_helix(p, height_off, axis_yx, pitches=(250, 5000), least_share=0.25, least_size=0.12):
-    """A screw pattern in the leftover height, or None. Tries every pitch, both ways round."""
-    slow = background(p, axis_yx)
-    v = height_off - slow @ np.linalg.lstsq(slow, height_off, rcond=None)[0]
-    angle, z = np.arctan2(p[:, 1] - axis_yx[0], p[:, 2] - axis_yx[1]), p[:, 0]
+def find_helix(p, left, axis_yx, pitches=(250, 5000), least=40.0):
+    """A screw pattern in the shifts `left` (slow parts taken out): a list of none, or of two, without and with ends
+    where the screw stands still. Tries every pitch, both ways round. Weak patterns are let through: whether the
+    term is worth having is decided on layers left out."""
+    radius = np.hypot(*(p[:, 1:] - axis_yx).T).max()
+    out = Around(axis_yx, radius).polar(p)[1]
+    low, high = np.percentile(left, [1, 99], axis=0)
+    left = np.clip(left, low, high)
+    height, plane, z = left[:, 0], (left[:, 2] + 1j * left[:, 1]) * out.conj(), p[:, 0]
     fine = 0.25 / np.ptp(z)
     rates = np.arange(1 / pitches[1], 1 / pitches[0], fine)
+    if len(rates) < 20:
+        return []
     rates = np.concatenate([-rates[::-1], rates])
-    turned = v * np.exp(-1j * angle)
-    waves = [np.exp(2j * np.pi * rates[k:k + 256, None] * z[None]) @ turned for k in range(0, len(rates), 256)]
-    size = np.abs(np.concatenate(waves)) * 2 / len(v)
-    rate = rates[np.argmax(size)]
-    if size.max() ** 2 / 2 * len(v) < least_share * float((v**2).sum()) or size.max() < least_size:
-        return None
-    # The middle turns first, with a table held straight, so that the jump cannot hide between two nodes.
-    turn = abs(1 / rate)
+    # One turn of the screw is one wave: how strong is it at each pitch, against the typical strength?
+    turned = np.column_stack([height, plane, plane.conj()]) * out.conj()[:, None]
+    size = np.abs(np.concatenate([np.exp(2j * np.pi * rates[k:k + 256, None] * z[None]) @ turned
+                                  for k in range(0, len(rates), 256)]))
+    strong = ((size / np.median(size, axis=0)) ** 2).sum(1)
+    if strong.max() < least:
+        return []
+    rate = rates[np.argmax(strong)]
+    # The middle turns first. The run of the shift along a turn is taken as a cubic here, which cannot follow a jump:
+    # so every block on the wrong side of it costs its full distance, and the jump is found to a degree or two.
+    turn, slow = abs(1 / rate), background(p, axis_yx)[:, 1:]
     inner = (z > z.min() + 1.7 * turn) & (z < z.max() - 1.7 * turn)
     inner = inner if inner.sum() > 0.4 * len(z) else np.ones(len(z), bool)
-    straight = 0.3 * inner.sum() / Helix.nodes * bending(Helix.nodes)
-    hold = np.zeros((Helix.nodes + 6,) * 2)
-    hold[:Helix.nodes, :Helix.nodes] = straight
-    cap = 1.5
 
     def misfit(helix, use, ends=False):
-        c = helix.columns(p[use])
-        c = c if ends else c[:, :Helix.nodes]
-        extra = np.zeros((c.shape[1] + 6,) * 2)
-        extra[:Helix.nodes, :Helix.nodes] = straight
-        return left_over(np.column_stack([c, slow[use][:, 1:]]), height_off[use], extra, cap)
+        along = helix.phase(p[use])[:, None] ** np.arange(4)
+        up = np.column_stack([along] + ([helix.ends(p[use])] if ends else []) + [slow[use]])
+        return left_over(up, height[use]) + left_over(along, plane[use])
 
-    tries = [(misfit(h, inner), h) for pitch in 1 / (rate + np.linspace(-1.5, 1.5, 25) * fine)
-             for h in (Helix(axis_yx, pitch, j) for j in np.arange(0, 1, 1 / 36))]
-    _, best = min(tries, key=lambda t: t[0])
-    tries = [(misfit(h, inner), h) for pitch in 1 / (1 / best.pitch + np.linspace(-0.15, 0.15, 13) * fine)
-             for h in (Helix(axis_yx, pitch, j) for j in best.jump + np.arange(-6, 7) / 216)]
-    _, best = min(tries, key=lambda t: t[0])
+    def best_of(helices, *how):
+        return min(((misfit(h, *how), h) for h in helices), key=lambda t: t[0])
+
+    _, best = best_of([Helix(axis_yx, radius, pitch, j) for pitch in 1 / (rate + np.linspace(-1.5, 1.5, 25) * fine)
+                       for j in np.arange(0, 1, 1 / 36)], inner)
+    _, best = best_of([Helix(axis_yx, radius, pitch, j)
+                       for pitch in 1 / (1 / best.pitch + np.linspace(-0.15, 0.15, 13) * fine)
+                       for j in best.jump + np.arange(-6, 7) / 216], inner)
     everywhere = np.ones(len(z), bool)
-    plain = misfit(best, everywhere)
-    tries = [(misfit(h, everywhere, True), h) for h in
-             (Helix(axis_yx, best.pitch, best.jump, low, high)
-              for low in z.min() + np.arange(0, 2.01, 0.1) * turn for high in z.max() - np.arange(0, 2.01, 0.1) * turn)]
-    score, ended = min(tries, key=lambda t: t[0])
-    return ended if score < 0.98 * plain else best
+    _, ended = best_of([Helix(axis_yx, radius, best.pitch, best.jump, low, high)
+                            for low in z.min() + np.arange(0, 2.01, 0.1) * turn
+                            for high in z.max() - np.arange(0, 2.01, 0.1) * turn], everywhere, True)
+    return [best, ended]
 
 
 def find_step(p, off, axis_yx, others=(), least=0.3):
     """The height where the leftover jumps by at least `least` voxels at once, or None."""
-    slow = np.column_stack([background(p, axis_yx)] + [t.columns(p) for t in others])
+    slow = np.column_stack([background(p, axis_yx)] + [t.height(p) for t in others])
     z = p[:, 0]
     margin, stride = min(500, 0.1 * np.ptp(z)), min(50, np.ptp(z) / 60)
 
     def score(h):
-        return left_over(np.column_stack([slow, z > h]), off, cap=1.5)
+        return left_over(np.column_stack([slow, z > h]), off)
 
     rough = min(np.arange(z.min() + margin, z.max() - margin, stride), key=score)
     height = min(rough + np.arange(-10, 11) * stride / 8, key=score)
     jump = np.linalg.lstsq(np.column_stack([slow, z > height]), off, rcond=None)[0][-1]
-    gain = score(height) < 0.97 * left_over(slow, off, cap=1.5)
+    gain = score(height) < 0.97 * left_over(slow, off)
     return Step(height) if gain and np.linalg.norm(jump) >= least else None
 
 
@@ -331,32 +379,40 @@ def fit_fine(p, q, layer, matrix, axis_yx, look=None, folds=5):
         return best, max(s for s, v in zip(STIFF, scores) if v <= 1.005 * best)
 
     terms, (score, stiff) = [], judge([])
-    said = {"none": round(score, 4)}
-    helix = find_helix(p, off[:, 0], axis_yx)
-    step, seen = find_step(p, off, axis_yx, [helix] if helix else []), None
-    if step is not None and look is not None:
-        seen = look(step.height)
-        step = step if seen is None else Step(seen[0])
-    rings = Rings(axis_yx, np.hypot(*(p[:, 1:] - axis_yx).T).max())
-    for term in (helix, step, rings):
-        if term is None:
+    said, seen = {"none": round(score, 4)}, None
+    for kind in ("rings", "helix", "step", "rings"):  # the rings may show only once the helix is out of the way
+        if any(t.kind == kind for t in terms):
             continue
-        better, stiffer = judge(terms + [term])
-        said[term.kind] = round(better, 4)
+        if kind == "rings":
+            found = [Rings(axis_yx, np.hypot(*(p[:, 1:] - axis_yx).T).max())]
+        elif kind == "helix":
+            found = find_helix(p, off - Bend(p, off, 1.0, terms, centre, scale)(p), axis_yx)
+        else:
+            step = find_step(p, off, axis_yx, terms)
+            seen = look(step.at) if step is not None and look is not None else None
+            found = [] if step is None else [step if seen is None else Step(seen[0])]
+        tried = [(*judge(terms + [term]), term) for term in found]
+        if not tried:
+            continue
+        better, stiffer, term = min(tried, key=lambda t: t[0])
+        said[kind] = round(better, 4)
         if better < 0.99 * score:
             terms, score, stiff = terms + [term], better, stiffer
     bend = Bend(p, off, stiff, terms, centre, scale)
+    use = {t.kind: t for t in terms}
     facts = {"stiffness": stiff, "left_out_layers_mean": said, "blocks": len(p), "odd_blocks": int((~keep).sum()),
              "terms": [t.kind for t in terms], "helix": None, "step": None}
-    if bend.table("helix") is not None:
-        t = bend.table("helix")[:Helix.nodes, 0]
-        h = next(t for t in terms if t.kind == "helix")
-        facts["helix"] = {"pitch": round(h.pitch, 2), "height_error": [round(float(t.min() - t.mean()), 2),
+    if "helix" in use:
+        h = use["helix"]
+        t = bend.fitted("helix")[0]
+        t = t[:h.nodes] + hats(np.linspace(0, 1, h.nodes), h.coarse) @ t[h.nodes + 2:].reshape(h.coarse, -1).mean(1)
+        facts["helix"] = {"pitch": round(h.pitch, 1), "height_error": [round(float(t.min() - t.mean()), 2),
                                                                       round(float(t.max() - t.mean()), 2)],
                           "stands_still_below": round(h.low) if h.low > -1e8 else None,
                           "and_above": round(h.high) if h.high < 1e8 else None}
-    if bend.table("step") is not None:
-        s = next(t for t in terms if t.kind == "step")
-        facts["step"] = {"old_z": round(s.height, 1), "jump_xyz": np.round(bend.table("step")[0][::-1], 2).tolist(),
+    if "step" in use:
+        up, flat = bend.fitted("step")
+        facts["step"] = {"old_z": round(use["step"].at, 1),
+                         "jump_xyz": [round(float(v), 2) for v in (flat[0].real, flat[0].imag, up[0])],
                          "seen_in_the_slices": None if seen is None else seen[1]}
     return FineMap(matrix, bend), facts

@@ -87,7 +87,7 @@ def run_entry(args):
     with open(args.target, "w") as f:
         json.dump(catalogue.entries(facts["pair"]["old"], facts["pair"]["new"], m), f, indent=2, ensure_ascii=False)
     print(f"held-out error of this single matrix: median {h['median']}, 90th percentile {h['p90']} voxels"
-          + ("" if facts["matrix"]["passed"] else "; that is over our limits, the fine map is closer"))
+          + ("" if facts["matrix"]["grade"] else "; that misses our limits, the fine map is closer"))
     return 0
 
 
@@ -99,7 +99,10 @@ def run_table(args):
 def run_picture(args):
     from . import picture
 
-    picture.make(args.folder, args.show, args.target, args.catalogue, args.plane)
+    if args.show:
+        picture.make(args.folder, args.show, args.target, args.catalogue, args.plane)
+    else:
+        picture.helix(args.folder, args.target)
     return 0
 
 
@@ -143,10 +146,11 @@ def main(argv=None):
     c.add_argument("folder")
     c.set_defaults(run=run_table)
 
-    c = commands.add_parser("picture", help="the proof picture from the reports under a folder (needs matplotlib)")
+    c = commands.add_parser("picture", help="the proof picture from the reports under a folder, or without --show the "
+                                            "picture of the helix (needs matplotlib)")
     c.add_argument("folder")
     c.add_argument("target")
-    c.add_argument("--show", nargs="+", required=True, help="scrolls whose windows are drawn")
+    c.add_argument("--show", nargs="+", help="scrolls whose windows are drawn")
     c.add_argument("--plane", default="xy", choices=["xy", "xz"])
     c.set_defaults(run=run_picture)
 

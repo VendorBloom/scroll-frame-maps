@@ -45,10 +45,12 @@ class Settings:
     # Only a flag: the two readings of the shift, peak and refined, differ by more than this many voxels.
     # Such blocks count, because they are not spread evenly: they sit where one of the volumes is torn or bent.
     agree: float = 0.50
-    # The limits a map has to keep before it is given out.
-    median_limit: float = 0.3
-    p90_limit: float = 1.0
     least_held_out: int = 30
+
+
+# What the held-out blocks have to say about a map before it is given out: (median, 90th percentile), in voxels.
+# B is good for carrying surfaces and labels, not for work below a voxel. What misses B is left out.
+GRADES = {"A": (0.3, 1.0), "B": (0.6, 1.5)}
 
 
 # ---------------------------------------------------------------- matrices
@@ -503,16 +505,16 @@ def torn_slice(level, height, centres, reach=80, places=8):
 
 
 def verdict(errors, asked, wanted):
-    """What the held-out blocks say about a map, and whether it keeps the limits."""
+    """What the held-out blocks say about a map, and the grade it earns, if any."""
     held = spread_of(errors)
-    why = []
+    why, grade = [], None
     if held["blocks"] < wanted.least_held_out or held["blocks"] < 0.5 * asked:
         why.append(f"only {held['blocks']} of {asked} held-out blocks could be measured")
-    if held["blocks"] and held["median"] > wanted.median_limit:
-        why.append(f"held-out median {held['median']} over {wanted.median_limit}")
-    if held["blocks"] and held["p90"] > wanted.p90_limit:
-        why.append(f"held-out 90th percentile {held['p90']} over {wanted.p90_limit}")
-    return {"held_out": held | {"asked": asked}, "passed": not why, "why_not": why}
+    else:
+        grade = next((g for g, (mid, most) in GRADES.items() if held["median"] <= mid and held["p90"] <= most), None)
+        if grade is None:
+            why.append(f"held-out median {held['median']} and 90th percentile {held['p90']} miss {GRADES['B']}")
+    return {"held_out": held | {"asked": asked}, "grade": grade, "passed": grade is not None, "why_not": why}
 
 
 def find(old, new, um_old=1.0, um_new=1.0, wanted=None, say=print):

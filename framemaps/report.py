@@ -89,7 +89,7 @@ def summary(facts):
     lines = [f"### {p['scroll']} {p['old']} to {p['new']}"]
     for key, name in (("matrix", "one matrix"), ("fine_map", "fine map")):
         q, h = facts[key], facts[key]["held_out"]
-        lines.append(f"- {name}: **{'PASSED' if q['passed'] else 'NOT PASSED'}**, {h['blocks']} of {h['asked']} held-out "
+        lines.append(f"- {name}: **{'grade ' + q['grade'] if q['grade'] else 'NO GRADE'}**, {h['blocks']} of {h['asked']} held-out "
                      f"blocks: median **{h['median']}**, p90 **{h['p90']}**, max {h['max']}, over 1 voxel {h['over_1']}; "
                      f"outer windings {q['outer_windings']['median']} / {q['outer_windings']['p90']}; "
                      f"fitted blocks {q['fitted']['median']} / {q['fitted']['p90']}"
@@ -115,7 +115,7 @@ def summary(facts):
 
 
 def write(result, pair, folder, published=None):
-    """report.json, summary.md and blocks.csv always; a map only when it keeps the limits."""
+    """report.json, summary.md and blocks.csv always; a map only when it earns a grade."""
     os.makedirs(folder, exist_ok=True)
     facts = describe(result, pair, published)
     with open(os.path.join(folder, "report.json"), "w") as f:
@@ -164,18 +164,19 @@ def table(root):
     """The result table of the front page, from every report under a folder."""
     def cell(q):
         h = q["held_out"]
-        return f"{h['median']:.2f} / {h['p90']:.2f}" + ("" if q["passed"] else " (over)")
+        return f"{h['median']:.2f} / {h['p90']:.2f} **{q['grade'] or 'left out'}**"
 
     def found(f):
         out = []
-        if f["helix"]:
+        if f["helix"] and max(f["helix"]["height_error"]) >= 0.5:
             low, high = f["helix"]["height_error"]
-            out.append(f"helix {low:+.1f} to {high:+.1f}")
+            out.append(f"helix, {low:+.1f} to {high:+.1f}")
         if f["step"]:
-            out.append(f"{f['step']['jump_xyz'][2]:+.1f} slice at {f['step']['old_z']:.0f}")
+            out.append(f"slice lost at {f['step']['old_z']:.0f}" if f["step"]["jump_xyz"][2] > 0.5 else
+                       f"jump of {f['step']['jump_xyz'][2]:+.1f} at {f['step']['old_z']:.0f}")
         return ", ".join(out)
 
-    lines = ["|Scroll|Old volume|New volume|No map|Slices stretched|One matrix|Fine map|Faults of the old volume|",
+    lines = ["|Scroll|Old volume|New volume|No map|Slices stretched|One matrix|Fine map|Seen in the old volume|",
              "|---|---|---|---|---|---|---|---|"]
     for _, q in reports_in(root):
         lines.append(f"|{q['pair']['scroll']}|{q['pair']['old']}|{q['pair']['new']}|{q['without_map']['median']:.1f}|"

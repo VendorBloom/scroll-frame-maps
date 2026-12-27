@@ -1,7 +1,7 @@
 """Fill maps/ and checks/ from measured runs: python tools/publish.py RESULTS_FOLDER RUN [RUN ...]
 
 A later run replaces an earlier one of the same pair of volumes. Pairs that end in a volume of 23 December 2026 go to
-maps/ if a map keeps the limits; if none does, only their numbers are listed. All other pairs are checks of the method."""
+maps/ if a map earns a grade; if none does, only their numbers are listed. All other pairs are checks of the method."""
 
 import json
 import shutil
@@ -39,10 +39,11 @@ for (scroll, old, new), (folder, facts, run) in sorted(newest.items()):
         groups["sample"]["properties"]["volume_transforms"] += json.loads(entry.read_text())
 
 text = ["# Maps", "", "Errors are the median and the 90th percentile over blocks kept out of the fit, in voxels of the "
-        "new volume. `(over)` marks a map over the limits (0.3 and 1); it is not given out.", "",
+        "new volume. Grade A: at most 0.3 and 1. Grade B: at most 0.6 and 1.5, good for carrying surfaces and "
+        "labels, not for work below a voxel. What misses B is left out.", "",
         report.table(root / "maps")]
 if failed:
-    text += ["Measured, but no map kept the limits:", ""]
+    text += ["Measured, but no map earned a grade:", ""]
     for scroll, old, new, facts in failed:
         h = facts["fine_map"]["held_out"]
         text.append(f"- {scroll} {old} to {new}: fine map {h['median']} / {h['p90']}")

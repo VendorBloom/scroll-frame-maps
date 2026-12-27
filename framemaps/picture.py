@@ -17,6 +17,11 @@ from .report import reports_in
 from .stores import open_levels
 
 
+INK, SOFT, RED, BLUE, GREEN = "#1c1c1a", "#6d6c66", "#d1495b", "#2f6fb0", "#2a8c62"
+STYLE = {"font.family": "DejaVu Sans", "font.size": 10, "text.color": INK, "axes.labelcolor": INK, "xtick.color": SOFT,
+         "ytick.color": INK}
+
+
 def sample(level, places):
     """Voxel values of a level-0 array at any places (..., 3) in z, y, x order."""
     low = np.floor(places.reshape(-1, 3).min(0)).astype(int) - 2
@@ -73,9 +78,7 @@ def draw(cuts, reports, target):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    ink, soft, red, blue, green = "#1c1c1a", "#6d6c66", "#d1495b", "#2f6fb0", "#2a8c62"
-    plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10, "text.color": ink, "axes.labelcolor": ink,
-                         "xtick.color": soft, "ytick.color": ink})
+    plt.rcParams.update(STYLE)
     rows = len(cuts)
     tall = 0.30 * len(reports) + 1.5
     fig = plt.figure(figsize=(12, 4.35 * rows + tall), dpi=125, facecolor="white")
@@ -94,14 +97,14 @@ def draw(cuts, reports, target):
             if "surface" in cut and np.ptp(cut["surface"]) > 0:
                 level = (float(cut["surface"].max()) + float(cut["surface"].min())) / 2
                 ax.contour(ndimage.gaussian_filter(cut["surface"], 0.7), levels=[level],
-                           colors=[blue if key == "old" else red if key == "same" else green], linewidths=0.9)
+                           colors=[BLUE if key == "old" else RED if key == "same" else GREEN], linewidths=0.9)
             ax.set_xlim(-0.5, image.shape[1] - 0.5), ax.set_ylim(image.shape[0] - 0.5, -0.5)
             ax.set_xticks([]), ax.set_yticks([])
             for s in ax.spines.values():
                 s.set_visible(False)
             head = f"{cut['scroll']}: " if c == 0 else ""
             ax.set_title(head + words[c] + (f" ({cut['moved']:.0f} voxels away)" if key == "same" else ""),
-                         fontsize=10, loc="left", color=ink)
+                         fontsize=10, loc="left", color=INK)
             if c == 0:
                 bar = 1000 / cut["um"]
                 ax.plot([12, 12 + bar], [image.shape[0] - 14] * 2, color="white", lw=3)
@@ -111,10 +114,10 @@ def draw(cuts, reports, target):
     for y, q in enumerate(reports):
         a, b = max(q["without_map"]["median"], 0.02), max(q["fine_map"]["held_out"]["median"], 0.02)
         ax.plot([b, a], [y, y], color="#d9d7d0", lw=2, zorder=1)
-        ax.scatter([a], [y], color=red, s=34, zorder=3, label="without a map" if y == 0 else None)
-        ax.scatter([max(q["matrix"]["held_out"]["median"], 0.02)], [y], facecolor="white", edgecolor=green, s=30, zorder=3,
+        ax.scatter([a], [y], color=RED, s=34, zorder=3, label="without a map" if y == 0 else None)
+        ax.scatter([max(q["matrix"]["held_out"]["median"], 0.02)], [y], facecolor="white", edgecolor=GREEN, s=30, zorder=3,
                    label="one matrix (catalogue form)" if y == 0 else None)
-        ax.scatter([b], [y], color=green, s=34, zorder=4, label="fine map" if y == 0 else None)
+        ax.scatter([b], [y], color=GREEN, s=34, zorder=4, label="fine map" if y == 0 else None)
     ax.set_yticks(range(len(reports)), [q["pair"]["scroll"] for q in reports])
     ax.set_xscale("log")
     ax.set_xticks([0.03, 0.1, 0.3, 1, 3, 10, 30, 100], ["0.03", "0.1", "0.3", "1", "3", "10", "30", "100"])
@@ -139,3 +142,63 @@ def make(root, shown, target, source=None, plane="xy"):
     cuts = [windows(folder, q["pair"], meta, plane=plane) for folder, q in found if q["pair"]["scroll"] in shown]
     cuts.sort(key=lambda c: shown.index(c["scroll"]))
     draw(cuts, [q for _, q in found], target)
+
+
+def helix(root, target, columns=5, bare=5):
+    """One small panel for each old volume: how much too high or too low its places are, along one turn of the scan.
+    Volumes with a strong helix first, then `bare` of the others for comparison. Every dot is one block."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from .bend import hats
+
+    panels = []
+    for folder, q in reports_in(root):
+        path = os.path.join(folder, "fine_map.json")
+        if not q["fine_map"]["helix"] or not os.path.exists(path):
+            continue
+        with open(path) as f:
+            fine = FineMap.read(json.load(f))
+        with open(os.path.join(folder, "blocks.csv")) as f:
+            rows = [r for r in csv.DictReader(f) if r["new_z"] and not r["refused"]]
+        old = np.array([[float(r[k]) for k in ("old_z", "old_y", "old_x")] for r in rows])
+        height = np.array([float(r["new_z"]) for r in rows]) - (old @ fine.matrix[0, :3] + fine.matrix[0, 3])
+        term = next(t for t in fine.bend.terms if t.kind == "helix")
+        table = fine.bend.fitted("helix")[0]
+        line = table[:term.nodes] + hats(np.linspace(0, 1, term.nodes), term.coarse) @ \
+            table[term.nodes + 2:].reshape(term.coarse, -1).mean(1)
+        middle = (old[:, 0] > term.low) & (old[:, 0] < term.high)
+        size = max(q["fine_map"]["helix"]["height_error"])
+        panels.append((size, q["pair"], term.phase(old)[middle], (height - np.median(height))[middle], line - line.mean()))
+    strong = sorted((p for p in panels if p[0] >= 0.5), key=lambda p: (p[1]["um_old"], p[1]["scroll"]))
+    weak = sorted((p for p in panels if p[0] < 0.5), key=lambda p: p[1]["scroll"])[:bare]
+    shown = strong + weak
+    rows = -(-len(strong) // columns) + -(-len(weak) // columns)
+    plt.rcParams.update(STYLE)
+    fig, grid = plt.subplots(rows, columns, figsize=(12, 1.95 * rows + 0.9), dpi=125, sharex=True, sharey=True,
+                             squeeze=False, facecolor="white")
+    places = [a for a in grid.flat]
+    first_weak = -(-len(strong) // columns) * columns
+    for n, (size, pair, phase, height, line) in enumerate(shown):
+        ax = places[n if n < len(strong) else first_weak + n - len(strong)]
+        ax.scatter(phase, height, s=2, color=BLUE, alpha=0.35, linewidths=0, rasterized=True)
+        if size >= 0.5:
+            ax.plot(np.linspace(0, 1, len(line)), line, color=RED, lw=1.4)
+        ax.set_title(f"{pair['scroll']}  {pair['um_old']} \u00b5m", fontsize=9.5, loc="left", color=INK)
+        ax.used = True
+    for ax in places:
+        ax.set_ylim(-2.6, 2.6), ax.set_xlim(0, 1), ax.set_yticks([-2, 0, 2]), ax.set_xticks([0, 0.5, 1], ["0", "half", "1 turn"])
+        ax.grid(axis="y", color="#ecebe6", lw=0.8)
+        ax.tick_params(length=0)
+        for s in ax.spines.values():
+            s.set_visible(False)
+        if not getattr(ax, "used", False):
+            ax.set_visible(False)
+    fig.supxlabel("place along one turn of the scan, from jump to jump", fontsize=10, y=0.012)
+    fig.supylabel("height error of the old volume, voxels", fontsize=10, x=0.012)
+    fig.subplots_adjust(left=0.065, right=0.99, top=1 - 0.32 / (1.95 * rows + 0.9), bottom=0.62 / (1.95 * rows + 0.9),
+                        hspace=0.34, wspace=0.08)
+    fig.savefig(target)
+    plt.close(fig)
