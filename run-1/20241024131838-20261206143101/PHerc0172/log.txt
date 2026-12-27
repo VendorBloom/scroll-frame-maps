@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 203, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/runner/work/scroll-frame-maps/scroll-frame-maps/framemaps/__main__.py", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/home/runner/work/scroll-frame-maps/scroll-frame-maps/framemaps/cli.py", line 119, in main
+    return args.run(args)
+           ~~~~~~~~^^^^^^
+  File "/home/runner/work/scroll-frame-maps/scroll-frame-maps/framemaps/cli.py", line 32, in run_find
+    pair = pick(catalogue.load(args.catalogue), args.scroll, args.old, args.new)
+  File "/home/runner/work/scroll-frame-maps/scroll-frame-maps/framemaps/cli.py", line 17, in pick
+    have = catalogue.volumes(sample)
+  File "/home/runner/work/scroll-frame-maps/scroll-frame-maps/framemaps/catalogue.py", line 49, in volumes
+    out[volume["id"]] = {"id": volume["id"], "url": where, "shape": facts.get("shape"),
+                               ~~~~~~^^^^^^
+KeyError: 'id'
