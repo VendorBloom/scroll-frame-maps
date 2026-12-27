@@ -160,8 +160,9 @@ def reports_in(root):
     return found
 
 
-def table(root):
-    """The result table of the front page, from every report under a folder."""
+def table(root, finer=False):
+    """The result table from every report under a folder: pairs of volumes with the same voxel size, or with `finer`
+    those whose old volume has smaller voxels."""
     def cell(q):
         h = q["held_out"]
         return f"{h['median']:.2f} / {h['p90']:.2f} **{q['grade'] or 'left out'}**"
@@ -170,8 +171,8 @@ def table(root):
         out = []
         if f["helix"] and max(f["helix"]["height_error"]) >= 0.5:
             low, high = f["helix"]["height_error"]
-            out.append(f"helix, {low:+.1f} to {high:+.1f}")
-        for step in f.get("steps", [f["step"]] if f.get("step") else []):
+            out.append(f"screw, {low:+.1f} to {high:+.1f}")
+        for step in f["steps"]:
             if step["seen_in_the_slices"] and abs(step["jump_xyz"][2] - 1) < 0.2:
                 out.append(f"one slice lost after {int(step['old_z'])}")
             else:
@@ -180,8 +181,17 @@ def table(root):
 
     lines = ["|Scroll|Old volume|New volume|No map|Slices stretched|One matrix|Fine map|Seen in the old volume|",
              "|---|---|---|---|---|---|---|---|"]
+    if finer:
+        lines = ["|Scroll|Old volume|Voxel, \u00b5m|New volume|One matrix|Fine map|", "|---|---|---|---|---|---|"]
     for _, q in reports_in(root):
-        lines.append(f"|{q['pair']['scroll']}|{q['pair']['old']}|{q['pair']['new']}|{q['without_map']['median']:.1f}|"
-                     f"{q['slices_only_stretched']['median']:.1f}|{cell(q['matrix'])}|{cell(q['fine_map'])}|"
-                     f"{found(q['fine_map'])}|")
+        pair = q["pair"]
+        if finer != (pair["um_old"] / pair["um_new"] < 0.7):
+            continue
+        if finer:
+            lines.append(f"|{pair['scroll']}|{pair['old']}|{pair['um_old']}|{pair['new']}|{cell(q['matrix'])}|"
+                         f"{cell(q['fine_map'])}|")
+        else:
+            lines.append(f"|{pair['scroll']}|{pair['old']}|{pair['new']}|{q['without_map']['median']:.1f}|"
+                         f"{q['slices_only_stretched']['median']:.1f}|{cell(q['matrix'])}|{cell(q['fine_map'])}|"
+                         f"{found(q['fine_map'])}|")
     return "\n".join(lines) + "\n"

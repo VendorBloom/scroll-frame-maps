@@ -55,7 +55,9 @@ for (scroll, old, new), (folder, facts, run) in sorted(newest.items()):
 text = ["# Maps", "", "Errors are the median and the 90th percentile over blocks kept out of the fit, in voxels of the "
         "new volume. Grade A: at most 0.3 and 1. Grade B: at most 0.6 and 1.5, good for carrying surfaces and "
         "labels, not for work below a voxel. What misses B is left out.", "",
-        report.table(root / "maps")]
+        report.table(root / "maps"), "## From the finer old volumes", "", "Straight from the volumes with voxels of 2.2 to "
+        "2.4 micrometres, which are scans of another day, to the new ones. Errors in voxels of the new volume.", "",
+        report.table(root / "maps", finer=True)]
 if failed:
     text += ["Measured, but no map earned a grade:", ""]
     for scroll, old, new, facts in failed:
@@ -67,6 +69,8 @@ text += ["", "## The reserved third", "", "The 3D ink prize reserves the highest
          "|Scroll|Old volume, from slice|New volume, from slice|", "|---|---|---|"]
 for _, facts in report.reports_in(root / "maps"):
     q = facts["reserved_third"]
+    if facts["pair"]["um_old"] / facts["pair"]["um_new"] < 0.7:
+        continue  # the prize counts from the old volume of 8 to 9 micrometres
     text.append(f"|{facts['pair']['scroll']}|{q['old_z_from']:.0f}|{q['new_z_from_lowest']:.0f} to {q['new_z_from_highest']:.0f}|")
 (root / "maps" / "README.md").write_text("\n".join(text) + "\n")
 (root / "maps" / "volume_transforms.json").write_text(json.dumps({"samples": samples}, indent=1, ensure_ascii=False))

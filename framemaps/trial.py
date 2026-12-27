@@ -16,7 +16,7 @@ import numpy as np
 from scipy import ndimage
 
 from . import catalogue
-from .stores import Web, open_levels
+from .stores import Folder, Web, open_levels  # noqa: F401  Folder: for tests
 from .surfaces import load_map
 
 REACH, PATCH = 16, 7
@@ -42,14 +42,15 @@ def fetch(address):
     return grid
 
 
-def places_on(grid, count, rng):
-    """Small square patches of a surface, and the positions along its normal: (patches, points, steps, 3)."""
+def places_on(grid, count, rng, step=1.0):
+    """Small square patches of a surface, and the positions along its normal, `step` voxels from one to the next:
+    (patches, points, steps, 3)."""
     half = PATCH // 2 + 1
     solid = np.isfinite(grid).all(-1)
     whole = ndimage.minimum_filter(solid, 2 * half + 1, mode="constant", cval=False)
     rows, columns = np.nonzero(whole)
     pick = rng.permutation(len(rows))[:count]
-    steps = np.arange(-REACH, REACH + 1)[:, None]
+    steps = step * np.arange(-REACH, REACH + 1)[:, None]
     out = []
     for i, j in zip(rows[pick], columns[pick]):
         p = grid[i - half:i + half + 1, j - half:j + half + 1]
@@ -62,7 +63,7 @@ def places_on(grid, count, rng):
 
 def look(level, places):
     """CT at places (points, steps, 3) in x, y, z; None if some lie outside the scroll."""
-    zyx = places[..., ::-1]
+    zyx = (places[..., ::-1] - (level.factor - 1) / 2) / level.factor
     low = np.floor(zyx.reshape(-1, 3).min(0)).astype(int) - 1
     high = np.ceil(zyx.reshape(-1, 3).max(0)).astype(int) + 2
     if np.prod(high - low) > 4e7:
@@ -103,8 +104,11 @@ def trial(folder, meta, surfaces=4, count=60, seed=0):
     matrix = np.array(facts["matrix"]["xyz_old_to_new"])
     ratio = pair["um_old"] / pair["um_new"]
     ways = {"no map": lambda p: p * ratio, "matrix": lambda p: p @ matrix[:, :3].T + matrix[:, 3], "fine map": fine}
-    old, new = open_levels(pair["old_url"])[0], open_levels(pair["new_url"])[0]
-    patches = np.concatenate([places_on(fetch(address), count, rng) for _, address in chosen])
+    # Steps of one voxel of the coarser volume; a finer old volume is read at the level of that size.
+    step = max(1.0, 1 / ratio)
+    old = min(open_levels(pair["old_url"]), key=lambda v: abs(np.log(v.factor / step)))
+    new = open_levels(pair["new_url"])[0]
+    patches = np.concatenate([places_on(fetch(address), count, rng, step) for _, address in chosen])
 
     def one(p):
         there = {name: way(p) for name, way in ways.items()}
@@ -140,9 +144,11 @@ def run(root, folders, source=None):
     text = ["# The maps tried on published surfaces", "", "CT read along the normal of a published surface, 8 voxels to "
             "either side, in the old volume and again in the new one. Alike: correlation of the two readings, median over "
             "small patches. Off the sheet: how far along the normal the old reading is found again, in voxels.", "",
-            "|Scroll|Patches|Alike: no map|matrix|fine map|Off the sheet: matrix|fine map|", "|---|---|---|---|---|---|---|"]
+            "|Scroll|Old volume|Patches|Alike: no map|matrix|fine map|Off the sheet: matrix|fine map|",
+            "|---|---|---|---|---|---|---|---|"]
     for folder, q in rows:
-        text.append(f"|{os.path.normpath(folder).split(os.sep)[-2]}|{q['patches']}|"
+        scroll, volumes = os.path.normpath(folder).split(os.sep)[-2:]
+        text.append(f"|{scroll}|{volumes.split('-')[0]}|{q['patches']}|"
                     + "|".join(f"{q[k]['alike_median']:.2f}" for k in ("no map", "matrix", "fine map")) + "|"
                     + "|".join(f"{q[k]['off_the_sheet_median']:.2f}" for k in ("matrix", "fine map")) + "|")
     with open(os.path.join(root, "SURFACES.md"), "w") as f:

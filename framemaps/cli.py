@@ -20,7 +20,7 @@ def pick(meta, scroll, old=None, new=None):
     if old is None:
         older = [v for v in have if v < new and have[v]["um"] and abs(have[v]["um"] / have[new]["um"] - 1) < 0.2] or \
                 [v for v in have if v < new]
-        old = max(older, key=lambda v: (catalogue.segment_count(sample, v), v))
+        old = max(older, key=lambda v: (sum(map(bool, catalogue.made_on(sample, v))), v))
     a, b = have[old], have[new]
     return {"scroll": scroll, "old": old, "new": new, "old_url": a["small_url"], "new_url": b["small_url"],
             "old_name": a["url"].rstrip("/").split("/")[-1], "new_name": b["url"].rstrip("/").split("/")[-1],
@@ -49,11 +49,10 @@ def run_find(args):
 
 def run_pairs(args):
     rows = catalogue.pairs(catalogue.load(args.catalogue), args.day)
-    print("scroll      old             new             micrometres     slices          surfaces  published map")
+    print("scroll      old volume      new volume      micrometres    map published  made on the old volume")
     for r in rows:
-        print(f"{r['scroll']:<11} {r['old']}  {r['new']}  {r['um_old']} {r['um_new']}   "
-              f"{(r['old_shape'] or ['?'])[0]} {(r['new_shape'] or ['?'])[0]}   {r['segments_on_old']:>5}   "
-              f"{'yes' if r['published'] else 'no'}")
+        print(f"{r['scroll']:<11} {r['old']}  {r['new']}  {r['um_old']:<6} {r['um_new']:<6}  "
+              f"{'yes' if r['published'] else 'no':<13}  {r['surfaces']} surfaces" + "".join(f", {k}" for k in r["predictions"]))
     if args.dump:
         # What the catalogue says about these scrolls, without the long lists of surfaces.
         out = {"pairs": rows, "scrolls": {}}
@@ -62,7 +61,7 @@ def run_pairs(args):
             if any(v >= "20261130" for v, _ in catalogue.by_id(sample.get("volumes"))):
                 out["scrolls"][name] = {"sample": sample.get("sample"), "volumes": sample.get("volumes"),
                                         "surfaces": len(segments), "one_surface": segments[:1],
-                                        "surfaces_on": {v: catalogue.segment_count(sample, v) for v in have}}
+                                        "made_on": {v: catalogue.made_on(sample, v) for v in have}}
         with open(args.dump, "w") as f:
             json.dump(out, f, indent=1, ensure_ascii=False)
     return 0

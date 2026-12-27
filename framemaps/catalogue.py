@@ -71,8 +71,16 @@ def transforms(sample):
     return out
 
 
-def segment_count(sample, volume_id):
-    return sum(s.get("original_volume_id") == volume_id for _, s in by_id(sample.get("segments")))
+def made_on(sample, volume_id):
+    """What was published in the frame of a volume: (number of surfaces, kinds of predictions and centre lines)."""
+    surfaces = 0
+    for _, s in by_id(sample.get("segments")):
+        frames = {s.get("original_volume_id")} | {(d.get("parameters") or {}).get("target_volume")
+                                                  for d in s.get("data") or [] if d.get("type") == "tifxyz-transformed"}
+        surfaces += volume_id in frames
+    volume = dict(by_id(sample.get("volumes"))).get(volume_id) or {}
+    kinds = {d.get("type") for d in volume.get("data") or []}
+    return surfaces, sorted(k for k in kinds if k and not k.startswith("ome-zarr") and "vcd3d" not in k)
 
 
 def pairs(meta, day="20261223"):
@@ -84,7 +92,8 @@ def pairs(meta, day="20261223"):
             for old in sorted(v for v in have if v < day):
                 out.append({"scroll": name, "old": old, "new": new, "um_old": have[old]["um"],
                             "um_new": have[new]["um"], "old_shape": have[old]["shape"],
-                            "new_shape": have[new]["shape"], "segments_on_old": segment_count(sample, old),
+                            "new_shape": have[new]["shape"], "surfaces": made_on(sample, old)[0],
+                            "predictions": made_on(sample, old)[1],
                             "published": (old, new) in known or (new, old) in known})
     return out
 

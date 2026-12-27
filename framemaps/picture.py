@@ -34,56 +34,62 @@ def sample(level, places):
 
 def cut_line(grid, height):
     """Where a surface grid (rows, columns, 3; x, y, z) meets the slice at a height: pieces of line, (points, 2)."""
-    pieces = []
-    for g in (grid, grid.transpose(1, 0, 2)):  # the rows of some surfaces run up the scroll, of others around it
-        z = g[..., 2] - height
-        with np.errstate(invalid="ignore"):
-            rows, columns = np.nonzero(z[:-1] * z[1:] < 0)
-        a, b = g[rows, columns], g[rows + 1, columns]
-        t = (height - a[:, 2]) / (b[:, 2] - a[:, 2])
-        points = (a + t[:, None] * (b - a))[:, :2]
-        order = np.lexsort((rows, columns))
-        points, columns, rows = points[order], columns[order], rows[order]
-        for c in np.unique(columns[:-1][np.diff(columns) == 1]):
-            here, there = points[columns == c], points[columns == c + 1]
-            for p in here:  # join each crossing with the nearest one in the next column
-                d = np.linalg.norm(there - p, axis=1)
-                if d.min() < 60:
-                    pieces.append(np.array([p, there[np.argmin(d)]]))
+    z = grid[..., 2]
+    if np.nanmedian(np.abs(np.diff(z, axis=0))) < np.nanmedian(np.abs(np.diff(z, axis=1))):
+        grid = grid.transpose(1, 0, 2)  # the rows of some surfaces run up the scroll, those of others around it
+    z = grid[..., 2] - height
+    with np.errstate(invalid="ignore"):
+        rows, columns = np.nonzero(z[:-1] * z[1:] < 0)
+    a, b = grid[rows, columns], grid[rows + 1, columns]
+    points = (a + ((height - a[:, 2]) / (b[:, 2] - a[:, 2]))[:, None] * (b - a))[:, :2]
+    pieces, by_column = [], {c: points[columns == c] for c in np.unique(columns)}
+    for c, here in by_column.items():
+        there = by_column.get(c + 1)
+        for p in here if there is not None else ():  # join each crossing with the nearest one in the next column
+            d = np.linalg.norm(there - p, axis=1)
+            if d.min() < 60:
+                pieces.append(np.array([p, there[np.argmin(d)]]))
     return pieces
 
 
 def windows(folder, pair, meta, size=240, seed=0):
     """A slice of the old volume with a published surface, and the same in the new volume without and with the map.
-    The place: among those that the map moves far, the one where gaps and papyrus are easiest to tell apart."""
+    The place: among those that the map moves far, one where the surface follows bright papyrus next to dark gaps."""
     listed = published_surfaces(meta["samples"][pair["scroll"]], pair["old"])
     carry = load_map(os.path.join(folder, "fine_map.json"))
     old, new = open_levels(pair["old_url"])[0], open_levels(pair["new_url"])[0]
-    found = []
-    for name, address in listed[:: max(1, len(listed) // 4)]:
-        surface = fetch(address)
-        solid = ndimage.minimum_filter(np.isfinite(surface).all(-1), 9, mode="constant", cval=False)
-        rows, columns = np.nonzero(solid)
-        if len(rows) == 0:
-            continue
-        pick = np.random.default_rng(seed).permutation(len(rows))[:200]
-        p = surface[rows[pick], columns[pick]]
-        moved = np.linalg.norm(carry(p) - p * pair["um_old"] / pair["um_new"], axis=1)
-        for k in np.argsort(-moved)[:12:3]:
-            low = np.round(p[k][::-1] - [0, size / 2, size / 2]).astype(int)
-            image = old.read(low, low + [1, size, size])
-            if (image > 0).mean() > 0.97:
-                found.append((float(image.std() / image.mean()), float(moved[k]), name, surface, p[k]))
-    _, moved, name, surface, centre = max(found, key=lambda f: f[0])
-    ratio, there = pair["um_old"] / pair["um_new"], carry(centre)
+    ratio, found = pair["um_old"] / pair["um_new"], []
 
     def window(level, at):
         low = np.round(at[::-1] - [0, size / 2, size / 2]).astype(int)
         return level.read(low, low + [1, size, size])[0], low
 
     def lines(grid, low):
+        near = np.abs(grid - [*(low[:0:-1] + size / 2), low[0]]).max(-1) < size
+        rows, columns = np.nonzero(near)
+        grid = grid[rows.min():rows.max() + 1, columns.min():columns.max() + 1]
         shifted = [q - low[:0:-1] for q in cut_line(grid, low[0] + 1e-3)]
         return [q for q in shifted if (q > -40).all() and (q < size + 40).all()]
+
+    for name, address in listed[:: max(1, len(listed) // 6)]:
+        surface = fetch(address)
+        solid = ndimage.minimum_filter(np.isfinite(surface).all(-1), 9, mode="constant", cval=False)
+        rows, columns = np.nonzero(solid)
+        if len(rows) == 0:
+            continue
+        pick = np.random.default_rng(seed).permutation(len(rows))[:300]
+        p = surface[rows[pick], columns[pick]]
+        moved = np.linalg.norm(carry(p) - p * ratio, axis=1)
+        for k in np.argsort(-moved)[:60:6]:
+            image, low = window(old, p[k])
+            along = np.concatenate([np.linspace(*q, 8) for q in lines(surface, low)] or [np.zeros((1, 2))])
+            on = ndimage.map_coordinates(image.astype(np.float32), along.T[::-1], order=1, mode="constant")
+            if (image > 0).mean() > 0.97 and len(along) > 60:
+                # how much of the line lies on papyrus, and how clear the picture is
+                score = (on > np.percentile(image, 55)).mean() * image.std() / image.mean()
+                found.append((float(score), float(moved[k]), name, surface, p[k]))
+    _, moved, name, surface, centre = max(found, key=lambda f: f[0])
+    there = carry(centre)
 
     whole = np.isfinite(surface).all(-1)
     carried = np.full(surface.shape, np.nan)
