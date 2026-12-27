@@ -172,7 +172,7 @@ def table(root):
             low, high = f["helix"]["height_error"]
             out.append(f"helix, {low:+.1f} to {high:+.1f}")
         if f["step"]:
-            out.append(f"slice lost at {f['step']['old_z']:.0f}" if f["step"]["jump_xyz"][2] > 0.5 else
+            out.append(f"one slice lost after {int(f['step']['old_z'])}" if f["step"]["jump_xyz"][2] > 0.5 else
                        f"jump of {f['step']['jump_xyz'][2]:+.1f} at {f['step']['old_z']:.0f}")
         return ", ".join(out)
 

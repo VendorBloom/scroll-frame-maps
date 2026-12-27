@@ -55,6 +55,18 @@ for _, facts in report.reports_in(root / "maps"):
     text.append(f"|{facts['pair']['scroll']}|{q['old_z_from']:.0f}|{q['new_z_from_lowest']:.0f} to {q['new_z_from_highest']:.0f}|")
 (root / "maps" / "README.md").write_text("\n".join(text) + "\n")
 (root / "maps" / "volume_transforms.json").write_text(json.dumps({"samples": samples}, indent=1, ensure_ascii=False))
+text = ["# Checks against the project's own transforms", "", "Pairs for which the Vesuvius Challenge has published a "
+        "transform. Apart: distance between their matrix and ours at every block, in voxels of the target volume, "
+        "median and largest. The next columns are errors on our held-out blocks, median / 90th percentile.", "",
+        "|Scroll|From|To|Apart|Published matrix|Our matrix|Our fine map|", "|---|---|---|---|---|---|---|"]
+for _, facts in report.reports_in(root / "checks"):
+    q, pair = facts.get("published_map"), facts["pair"]
+    held = [q["their_error_on_held_out"] if q else None, facts["matrix"]["held_out"], facts["fine_map"]["held_out"]]
+    text.append(f"|{pair['scroll']}|{pair['old']}|{pair['new']}|"
+                + (f"{q['apart']['median']:.2f}, {q['apart']['max']:.2f}|" if q else "|")
+                + "|".join(f"{h['median']:.2f} / {h['p90']:.2f}" if h else "" for h in held) + "|")
+(root / "checks").mkdir(exist_ok=True)
+(root / "checks" / "README.md").write_text("\n".join(text) + "\n")
 front = root / "README.md"
 words = front.read_text()
 if "<!-- table -->" in words:
