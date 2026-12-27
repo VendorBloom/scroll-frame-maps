@@ -221,10 +221,15 @@ class FineMap:
         """The way back, by correcting a first guess with the way there until nothing is left. Next to a jump of the
         helix or a step no place, or two, may lead to q; there the result is off by up to the size of the jump."""
         linear = np.linalg.inv(self.matrix[:, :3]).T
-        p = (np.asarray(q, float) - self.matrix[:, 3]) @ linear
+        flat = np.asarray(q, float).reshape(-1, 3)
+        p, todo = (flat - self.matrix[:, 3]) @ linear, np.arange(len(flat))
         for _ in range(rounds):
-            p = p - (self.there(p) - q) @ linear
-        return p
+            step = (self.there(p[todo]) - flat[todo]) @ linear
+            p[todo] -= step
+            todo = todo[np.abs(step).max(1) > 1e-6]
+            if len(todo) == 0:
+                break
+        return p.reshape(np.shape(q))
 
     def record(self, old, new):
         """As plain numbers for a file. The matrix is in (x, y, z) order as in the catalogue; the rest is in
@@ -354,7 +359,8 @@ def find_step(p, off, axis_yx, others=(), least=0.3):
 
 def fit_fine(p, q, layer, matrix, axis_yx, look=None, folds=5):
     """The fine map from points p to q; `layer` says which layer of the scroll each belongs to. `look`, if given, is
-    asked for the exact slice of a step that the blocks place only roughly: height -> (height, clearness) or None."""
+    asked for the exact slice of a step that the blocks place only between two heights: (low, high) -> (height,
+    clearness) or None."""
     p, q, layer = np.asarray(p, float), np.asarray(q, float), np.asarray(layer)
     off = q - (p @ matrix[:, :3].T + matrix[:, 3])
     keep = ~lone_wolves(p, off)
@@ -380,7 +386,7 @@ def fit_fine(p, q, layer, matrix, axis_yx, look=None, folds=5):
     terms, (score, stiff) = [], judge([])
     said, seen = {"none": round(score, 4)}, {}
     # The rings may show only once the helix is out of the way, and one step after another.
-    for kind in ("rings", "helix", "step", "step", "step", "rings"):
+    for kind in ("rings", "helix", *["step"] * 5, "rings"):
         if kind != "step" and any(t.kind == kind for t in terms):
             continue
         if kind == "rings":
@@ -389,7 +395,10 @@ def fit_fine(p, q, layer, matrix, axis_yx, look=None, folds=5):
             found = find_helix(p, off - Bend(p, off, 1.0, terms, centre, scale)(p), axis_yx)
         else:
             step = find_step(p, off, axis_yx, terms)
-            exact = look(step.at) if step is not None and look is not None else None
+            exact = None
+            if step is not None and look is not None:
+                z = p[:, 0]  # no block between two heights knows where in between the jump is
+                exact = look(z[z <= step.at].max() - 64, z[z > step.at].min() + 64)
             found = [] if step is None else [step if exact is None else Step(exact[0])]
             if exact is not None:
                 seen[found[0].at] = exact[1]

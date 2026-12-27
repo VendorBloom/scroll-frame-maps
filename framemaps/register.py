@@ -481,19 +481,19 @@ def spread_of(errors):
             "over_1": int((errors > 1).sum())}
 
 
-def torn_slice(level, height, centres, reach=80, places=8):
-    """The exact place of a jump that the blocks put near `height`, or None if the slices do not show it.
+def torn_slice(level, low, high, centres, places=8):
+    """The exact place of a jump that the blocks put between two heights, or None if the slices do not show it.
 
-    Where a volume lacks a slice, two neighbouring slices are less alike than everywhere else around; where it
-    has one twice, more. Looked at in a few columns inside the scroll."""
+    Where a volume lacks a slice, two neighbouring slices are less alike than all others around; where it has one
+    twice, more. Looked at in a few columns inside the scroll. The place has to stand out alone."""
     edge = min(128, min(level.shape[1:]) // 3)
-    near = centres[np.argsort(np.abs(centres[:, 0] - height))[:places * 4]][::4]
-    low = int(height) - reach
+    low, high = max(int(low), 0), min(int(high), level.shape[0])
+    near = centres[np.argsort(np.abs(centres[:, 0] - (low + high) / 2))[:places * 4]][::4]
     alike = []
     for _, y, x in near:
         a = level.read((low, int(y) - edge // 2, int(x) - edge // 2),
-                       (low + 2 * reach, int(y) + edge // 2, int(x) + edge // 2)).astype(np.float32)
-        if (a == 0).mean() > 0.02:
+                       (high, int(y) + edge // 2, int(x) + edge // 2)).astype(np.float32)
+        if (a == 0).mean() > 0.05:
             continue
         a = a.reshape(len(a), -1) - a.reshape(len(a), -1).mean(1, keepdims=True)
         a /= np.linalg.norm(a, axis=1, keepdims=True) + 1e-9
@@ -502,10 +502,11 @@ def torn_slice(level, height, centres, reach=80, places=8):
         return None
     alike = np.median(alike, axis=0)
     off = np.zeros_like(alike)
-    off[1:-1] = alike[1:-1] - (alike[:-2] + alike[2:]) / 2
-    at = int(np.argmax(np.abs(off)))
-    clear = abs(off[at]) / (1.4826 * np.median(np.abs(off)) + 1e-6)
-    return (low + at + 0.5, round(float(clear), 1)) if clear > 8 else None
+    off[1:-1] = np.abs(alike[1:-1] - (alike[:-2] + alike[2:]) / 2)
+    at = int(np.argmax(off))
+    clear = float(off[at] / (1.4826 * np.median(off) + 1e-6))
+    others = np.delete(off, np.arange(max(at - 2, 0), min(at + 3, len(off))))
+    return (low + at + 0.5, round(clear, 1)) if clear > 8 and off[at] > 1.5 * others.max() else None
 
 
 def verdict(errors, asked, wanted, thin=()):
@@ -599,7 +600,7 @@ def find(old, new, um_old=1.0, um_new=1.0, wanted=None, say=print):
     m = least_absolute(p[~wolves], q[~wolves])
     axis = (np.array(levels_a[0].shape[1:]) - 1) / 2
     fine, how = fit_fine(p, q, [f["slab"] for f in into], m, axis,
-                         lambda height: torn_slice(levels_a[0], height, p))
+                         lambda low, high: torn_slice(levels_a[0], low, high, p))
     centres, places = np.array([f["centre"] for f in good]), np.array([f["there"] for f in good])
     for f, e, g in zip(good, np.linalg.norm(apply(m, centres) - places, axis=1),
                        np.linalg.norm(fine.there(centres) - places, axis=1)):
