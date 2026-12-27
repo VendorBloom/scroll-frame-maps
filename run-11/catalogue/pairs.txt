@@ -1,0 +1,37 @@
+scroll      old volume      new volume      micrometres    map published  made on the old volume
+PHerc0009B  20250521125136  20261223152530  8.64   8.64    no             18 surfaces
+PHerc0009B  20250820154339  20261223152530  2.401  8.64    no             18 surfaces
+PHerc0009B  20260319104112  20261223152530  2.401  8.64    no             0 surfaces, normal-grids, surface-prediction-zarr
+PHerc0125   20250821151825  20261223220532  9.362  9.362   no             0 surfaces, lasagna, normal-grids, surface-prediction-zarr, umbilicus
+PHerc0125   20261202110721  20261223220532  9.362  9.362   no             0 surfaces
+PHerc0139   20250728140407  20261223220525  9.362  9.362   no             38 surfaces, normal-grids, surface-prediction-zarr
+PHerc0139   20250820105138  20261223220525  2.403  9.362   no             37 surfaces
+PHerc0139   20250822062710  20261223220525  2.403  9.362   no             1 surfaces
+PHerc0139   20251107132835  20261223220525  9.362  9.362   no             38 surfaces
+PHerc0139   20251107135911  20261223220525  9.362  9.362   no             38 surfaces
+PHerc0139   20260102150214  20261223220525  2.399  9.362   no             38 surfaces, lasagna, surface-prediction-zarr, umbilicus
+PHerc0139   20260319133050  20261223220525  2.403  9.362   no             1 surfaces
+PHerc0139   20260319133554  20261223220525  2.403  9.362   no             37 surfaces
+PHerc0139   20260413113053  20261223220525  1.129  9.362   no             37 surfaces
+PHerc0139   20260930100252  20261223220525  2.399  9.362   no             38 surfaces, lasagna
+PHerc0175B  20250521125822  20261223152650  8.64   8.64    no             0 surfaces, normal-grids, surface-prediction-zarr
+PHerc0191   20250821151635  20261223220531  9.362  9.362   no             0 surfaces, lasagna, normal-grids, surface-prediction-zarr
+PHerc0211   20250821151803  20261223201402  9.362  9.362   no             1 surfaces, lasagna, normal-grids, surface-prediction-zarr, umbilicus
+PHerc0257   20250821151750  20261223202814  9.362  9.362   no             0 surfaces, lasagna, normal-grids, surface-prediction-zarr
+PHerc0268   20251110183117  20261223214137  8.64   8.64    no             0 surfaces, lasagna, normal-grids, surface-prediction-zarr
+PHerc0343   20250521140437  20261223155043  8.64   8.64    no             1 surfaces, lasagna, normal-grids, surface-prediction-zarr
+PHerc0343P  20250521134555  20261223151716  8.64   8.64    no             8 surfaces
+PHerc0343P  20260304131111  20261223151716  2.215  8.64    no             8 surfaces, normal-grids, surface-prediction-zarr
+PHerc0358   20250821151737  20261223203033  9.362  9.362   no             0 surfaces, lasagna, normal-grids, surface-prediction-zarr, umbilicus
+PHerc0483A  20250521140913  20261223153213  8.64   8.64    no             0 surfaces, normal-grids, surface-prediction-zarr
+PHerc0490A  20250521151210  20261223153121  8.64   8.64    no             0 surfaces, normal-grids, surface-prediction-zarr
+PHerc0490B  20250521151215  20261223160523  8.64   8.64    no             0 surfaces, normal-grids, surface-prediction-zarr
+PHerc0813   20250821151723  20261223203449  9.362  9.362   no             0 surfaces, lasagna, normal-grids, surface-prediction-zarr, umbilicus
+PHerc0814   20250804134230  20261223201937  9.362  9.362   no             19 surfaces, normal-grids, surface-prediction-zarr
+PHerc0814   20260309142202  20261223201937  2.399  9.362   no             19 surfaces, lasagna, normal-grids, surface-prediction-zarr
+PHerc0814   20260521123630  20261223201937  1.129  9.362   no             18 surfaces
+PHerc1203   20250820131727  20261223201356  9.362  9.362   no             0 surfaces, lasagna, normal-grids, surface-prediction-zarr, umbilicus
+PHerc1203   20260319130212  20261223201356  2.403  9.362   no             0 surfaces, normal-grids, surface-prediction-zarr
+PHerc1218   20250521120456  20261223210333  8.64   8.64    no             0 surfaces, lasagna, normal-grids, surface-prediction-zarr
+PHerc1447   20250521151220  20261223111419  8.64   8.139   no             18 surfaces, lasagna, normal-grids, surface-prediction-zarr
+PHerc1447   20250521151220  20261223155235  8.64   8.64    no             18 surfaces, lasagna, normal-grids, surface-prediction-zarr
