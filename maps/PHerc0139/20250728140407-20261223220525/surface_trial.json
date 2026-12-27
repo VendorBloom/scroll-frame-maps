@@ -7,21 +7,24 @@
  ],
  "patches": 239,
  "no map": {
+  "patches": 239,
   "alike_median": 0.135,
   "alike_over_0.8": 0.0,
   "off_the_sheet_median": 2.321,
   "off_the_sheet_p90": 8.0
  },
  "matrix": {
+  "patches": 239,
   "alike_median": 0.957,
-  "alike_over_0.8": 0.858,
-  "off_the_sheet_median": 0.125,
-  "off_the_sheet_p90": 0.775
+  "alike_over_0.8": 0.849,
+  "off_the_sheet_median": 0.122,
+  "off_the_sheet_p90": 0.761
  },
  "fine map": {
+  "patches": 239,
   "alike_median": 0.959,
-  "alike_over_0.8": 0.933,
-  "off_the_sheet_median": 0.061,
-  "off_the_sheet_p90": 0.533
+  "alike_over_0.8": 0.916,
+  "off_the_sheet_median": 0.066,
+  "off_the_sheet_p90": 0.589
  }
 }

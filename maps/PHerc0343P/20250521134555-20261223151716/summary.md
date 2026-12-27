@@ -1,8 +1,8 @@
 ### PHerc0343P 20250521134555 to 20261223151716
-- one matrix: **grade B**, 480 of 480 held-out blocks: median **0.4109**, p90 **1.2531**, max 2.1609, over 1 voxel 82; outer windings 0.6113 / 1.3088; fitted blocks 0.523 / 1.1741
-- fine map: **grade A**, 480 of 480 held-out blocks: median **0.0523**, p90 **0.1982**, max 1.0398, over 1 voxel 3; outer windings 0.0615 / 0.1892; fitted blocks 0.0347 / 0.1376
-- fine map: terms ['helix'], stiffness 0.1, helix {'pitch': 1051.5, 'height_error': [-0.81, 0.95], 'stands_still_below': 1143, 'and_above': 4154}, step None, left-out layers {'none': 0.2341, 'rings': 0.14, 'helix': 0.1396}, odd blocks 0
-- same blocks without a map: median 5.8568, max 11.5362; slices only stretched: median 5.8568, max 11.5362
-- scale x y z [1.000036, 0.999996, 1.003374], largest tilt 0.019 degrees, mirrored False, likeness 0.957, unsure 135, refused {'empty in the old volume': 3}
-- reserved highest third: old z from 3598.7, new z from 3594.8 to 3597.1
+- one matrix: **grade B**, 480 of 480 held-out blocks: median **0.4558**, p90 **1.2246**, max 2.0415, over 1 voxel 86; outer windings 0.515 / 1.2626; fitted blocks 0.532 / 1.1596
+- fine map: **grade A**, 480 of 480 held-out blocks: median **0.0577**, p90 **0.2142**, max 1.2719, over 1 voxel 3; outer windings 0.0712 / 0.2416; fitted blocks 0.0349 / 0.1356
+- fine map: terms ['helix'], stiffness 0.1, helix {'pitch': 1067.4, 'height_error': [-0.94, 0.73], 'stands_still_below': 1041, 'and_above': 4154}, steps [], left-out layers {'none': 0.2234, 'rings': 0.1455, 'helix': 0.145}, odd blocks 0
+- same blocks without a map: median 5.8921, max 11.5533; slices only stretched: median 5.8921, max 11.5533
+- scale x y z [1.000036, 0.999983, 1.003379], largest tilt 0.0168 degrees, mirrored False, likeness 0.955, unsure 129, refused {'empty in the old volume': 4}
+- reserved highest third: old z from 3598.7, new z from 3594.6 to 3597.1
 

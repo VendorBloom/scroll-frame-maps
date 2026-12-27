@@ -1,8 +1,8 @@
 ### PHerc0211 20250821151803 to 20261223201402
-- one matrix: **grade B**, 473 of 480 held-out blocks: median **0.3366**, p90 **0.8804**, max 4.2159, over 1 voxel 40; outer windings 0.4339 / 1.6521; fitted blocks 0.3113 / 0.722
-- fine map: **grade A**, 473 of 480 held-out blocks: median **0.0902**, p90 **0.4576**, max 3.9124, over 1 voxel 9; outer windings 0.1895 / 0.7986; fitted blocks 0.0311 / 0.1376
-- fine map: terms ['rings', 'helix', 'step'], stiffness 0.0316, helix {'pitch': -994.5, 'height_error': [-0.08, 0.11], 'stands_still_below': None, 'and_above': None}, step {'old_z': 14981.5, 'jump_xyz': [0.06, 0.01, 0.97], 'seen_in_the_slices': 60.6}, left-out layers {'none': 0.2582, 'rings': 0.2479, 'helix': 0.2097, 'step': 0.1876}, odd blocks 1
-- same blocks without a map: median 30.6915, max 50.6928; slices only stretched: median 300.5468, max 487.7144
-- scale x y z [1.000013, 0.999982, 1.002856], largest tilt 0.0035 degrees, mirrored False, likeness 0.951, unsure 132, refused {'empty in the new volume': 17, 'empty in the old volume': 16, 'not alike': 22}
-- reserved highest third: old z from 12944.0, new z from 12977.7 to 12979.7
+- one matrix: **grade B**, 469 of 472 held-out blocks: median **0.3299**, p90 **0.9083**, max 3.8545, over 1 voxel 40; outer windings 0.4985 / 1.614; fitted blocks 0.3128 / 0.6951
+- fine map: **grade A**, 469 of 472 held-out blocks: median **0.0695**, p90 **0.2361**, max 3.4493, over 1 voxel 7; outer windings 0.1331 / 0.6197; fitted blocks 0.0267 / 0.0972
+- fine map: terms ['rings', 'helix', 'step', 'step', 'step'], stiffness 0.0316, helix {'pitch': -994.1, 'height_error': [-0.1, 0.08], 'stands_still_below': 1568, 'and_above': 18897}, steps [{'old_z': 4993.5, 'jump_xyz': [-0.04, -0.01, 0.99], 'seen_in_the_slices': 55.2}, {'old_z': 9987.5, 'jump_xyz': [-0.0, -0.02, 1.02], 'seen_in_the_slices': 73.3}, {'old_z': 14981.5, 'jump_xyz': [0.03, 0.01, 0.98], 'seen_in_the_slices': 75.2}], left-out layers {'none': 0.2624, 'rings': 0.2507, 'helix': 0.2129, 'step': 0.1364}, odd blocks 3
+- same blocks without a map: median 30.5211, max 50.7623; slices only stretched: median 299.9366, max 487.8643
+- scale x y z [1.000008, 0.99998, 1.002856], largest tilt 0.0032 degrees, mirrored False, likeness 0.951, unsure 118, refused {'empty in the new volume': 29, 'empty in the old volume': 22, 'not alike': 14}
+- reserved highest third: old z from 12944.0, new z from 12978.2 to 12979.3
 
