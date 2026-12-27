@@ -1,6 +1,6 @@
-"""The proof picture: the same small window of a scroll in the old volume, in the new volume at the same
-coordinates, and in the new volume through the map, with the published surface prediction of the old frame drawn
-over all three. Plain CT only. Below it, the error of every scroll without and with its map."""
+"""The proof picture: a published surface of a scroll as a line in one slice of the old volume, in the new volume at
+the same coordinates, and carried to the new volume through the map. Plain CT only. Below it, the error of every
+scroll without and with its map. And the picture of the helix."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from . import catalogue
 from .bend import FineMap
 from .report import reports_in
 from .stores import open_levels
+from .surfaces import load_map
+from .trial import fetch, published_surfaces
 
 
 INK, SOFT, RED, BLUE, GREEN = "#1c1c1a", "#6d6c66", "#d1495b", "#2f6fb0", "#2a8c62"
@@ -30,45 +32,65 @@ def sample(level, places):
     return ndimage.map_coordinates(patch, np.moveaxis(places - low, -1, 0), order=1)
 
 
-def grid(centre, size, plane):
-    """Level-0 places of a flat square window around a centre: plane "xy" (one slice) or "xz" (upright cut)."""
-    a = np.arange(size) - (size - 1) / 2
-    u, v = np.meshgrid(a, a, indexing="ij")
-    zero = np.zeros_like(u)
-    return np.asarray(centre, float) + np.stack([zero, u, v] if plane == "xy" else [u, zero, v], -1)
+def cut_line(grid, height):
+    """Where a surface grid (rows, columns, 3; x, y, z) meets the slice at a height: pieces of line, (points, 2)."""
+    pieces = []
+    for g in (grid, grid.transpose(1, 0, 2)):  # the rows of some surfaces run up the scroll, of others around it
+        z = g[..., 2] - height
+        with np.errstate(invalid="ignore"):
+            rows, columns = np.nonzero(z[:-1] * z[1:] < 0)
+        a, b = g[rows, columns], g[rows + 1, columns]
+        t = (height - a[:, 2]) / (b[:, 2] - a[:, 2])
+        points = (a + t[:, None] * (b - a))[:, :2]
+        order = np.lexsort((rows, columns))
+        points, columns, rows = points[order], columns[order], rows[order]
+        for c in np.unique(columns[:-1][np.diff(columns) == 1]):
+            here, there = points[columns == c], points[columns == c + 1]
+            for p in here:  # join each crossing with the nearest one in the next column
+                d = np.linalg.norm(there - p, axis=1)
+                if d.min() < 60:
+                    pieces.append(np.array([p, there[np.argmin(d)]]))
+    return pieces
 
 
-def far_block(folder):
-    """A held-out block that moved a lot and matched well: a place the map was not fitted to."""
-    with open(os.path.join(folder, "blocks.csv")) as f:
-        rows = [r for r in csv.DictReader(f) if r["held_out"] == "1" and not r["refused"]]
-    old = np.array([[float(r[k]) for k in ("old_z", "old_y", "old_x")] for r in rows])
-    new = np.array([[float(r[k]) for k in ("new_z", "new_y", "new_x")] for r in rows])
-    apart, alike = np.linalg.norm(new - old, axis=1), np.array([float(r["ncc"]) for r in rows])
-    far = apart >= np.percentile(apart, 70)
-    return old[np.argmax(np.where(far, alike, -1))]
-
-
-def windows(folder, pair, meta, size=300, plane="xy", centre=None):
-    """The three cuts and the published surface prediction of the old frame, for the scroll of a result folder."""
-    centre = far_block(folder) if centre is None else np.asarray(centre, float)
-    places = grid(centre, size, plane)
-    with open(os.path.join(folder, "fine_map.json")) as f:
-        fine = FineMap.read(json.load(f))
-
-    def there(p):
-        return fine.there(np.reshape(p, (-1, 3))).reshape(np.shape(p))
-
+def windows(folder, pair, meta, size=240, seed=0):
+    """A slice of the old volume with a published surface, and the same in the new volume without and with the map.
+    The place: where the map moves the surface far, and blocks that were kept out of the fit lie near."""
+    listed = published_surfaces(meta["samples"][pair["scroll"]], pair["old"])
+    carry = load_map(os.path.join(folder, "fine_map.json"))
+    best = None
+    for name, address in listed[:: max(1, len(listed) // 5)]:
+        surface = fetch(address)
+        solid = ndimage.minimum_filter(np.isfinite(surface).all(-1), 9, mode="constant", cval=False)
+        rows, columns = np.nonzero(solid)
+        if len(rows) == 0:
+            continue
+        pick = np.random.default_rng(seed).permutation(len(rows))[:400]
+        p = surface[rows[pick], columns[pick]]
+        moved = np.linalg.norm(carry(p) - p, axis=1)
+        k = int(np.argmax(moved))
+        if best is None or moved[k] > best[0]:
+            best = (float(moved[k]), name, surface, p[k])
+    moved, name, surface, centre = best
     old, new = open_levels(pair["old_url"])[0], open_levels(pair["new_url"])[0]
-    out = {"scroll": pair["scroll"], "centre": centre, "plane": plane, "um": pair["um_old"],
-           "old": sample(old, places), "same": sample(new, places * pair["um_old"] / pair["um_new"]),
-           "mapped": sample(new, there(places)), "moved": float(np.linalg.norm(there(centre) - centre))}
-    volume = dict(catalogue.by_id(meta["samples"][pair["scroll"]]["volumes"]))[pair["old"]]
-    found = [catalogue.address(d) for d in volume["data"] if d["type"] == "surface-prediction-zarr"]
-    if found:
-        surface = open_levels(found[0])[0]
-        factor = round(old.shape[0] / surface.shape[0])
-        out["surface"] = sample(surface, (places - (factor - 1) / 2) / factor)
+    ratio, there = pair["um_old"] / pair["um_new"], carry(centre)
+
+    def window(level, at):
+        low = np.round(at[::-1] - [0, size / 2, size / 2]).astype(int)
+        return level.read(low, low + [1, size, size])[0], low
+
+    def lines(grid, low):
+        shifted = [q - low[:0:-1] for q in cut_line(grid, low[0] + 1e-3)]
+        return [q for q in shifted if (q > -40).all() and (q < size + 40).all()]
+
+    whole = np.isfinite(surface).all(-1)
+    carried = np.full(surface.shape, np.nan)
+    carried[whole] = carry(surface[whole])
+    out = {"scroll": pair["scroll"], "um": pair["um_old"], "moved": moved, "surface": name}
+    for key, level, at, g in (("old", old, centre, surface), ("same", new, centre * ratio, surface * ratio),
+                              ("mapped", new, there, carried)):
+        image, low = window(level, at)
+        out[key], out[key + "_lines"] = image, lines(g, low)
     return out
 
 
@@ -86,29 +108,24 @@ def draw(cuts, reports, target):
                               top=1 - 0.05 / rows, bottom=0.55 / (4.35 * rows + tall))
     top = shares[0].subgridspec(rows, 3, wspace=0.03, hspace=0.16)
     for r, cut in enumerate(cuts):
-        low, high = np.percentile(cut["old"][cut["old"] > 0], [1, 99.5])
-        words = ["old volume and its published surface prediction", "new volume, same coordinates",
-                 "new volume through the map"]
-        for c, key in enumerate(("old", "same", "mapped")):
+        words = [f"{cut['scroll']}, old volume, published surface", f"new volume, same coordinates",
+                 "new volume, carried through the map"]
+        for c, (key, tint) in enumerate((("old", "#58a6ff"), ("same", "#ff6b6b"), ("mapped", "#4ddb9a"))):
             ax = fig.add_subplot(top[r, c])
             image = cut[key]
-            a, b = (low, high) if key == "old" else np.percentile(cut["mapped"][cut["mapped"] > 0], [1, 99.5])
+            a, b = np.percentile(image[image > 0], [1, 99.5])
             ax.imshow(image, cmap="gray", vmin=a, vmax=b, interpolation="nearest")
-            if "surface" in cut and np.ptp(cut["surface"]) > 0:
-                level = (float(cut["surface"].max()) + float(cut["surface"].min())) / 2
-                ax.contour(ndimage.gaussian_filter(cut["surface"], 0.7), levels=[level],
-                           colors=[BLUE if key == "old" else RED if key == "same" else GREEN], linewidths=0.9)
+            for q in cut[key + "_lines"]:
+                ax.plot(q[:, 0], q[:, 1], color=tint, lw=2.0, solid_capstyle="round")
             ax.set_xlim(-0.5, image.shape[1] - 0.5), ax.set_ylim(image.shape[0] - 0.5, -0.5)
             ax.set_xticks([]), ax.set_yticks([])
             for s in ax.spines.values():
                 s.set_visible(False)
-            head = f"{cut['scroll']}: " if c == 0 else ""
-            ax.set_title(head + words[c] + (f" ({cut['moved']:.0f} voxels away)" if key == "same" else ""),
-                         fontsize=10, loc="left", color=INK)
+            ax.set_title(words[c], fontsize=10, loc="left", color=INK)
             if c == 0:
-                bar = 1000 / cut["um"]
-                ax.plot([12, 12 + bar], [image.shape[0] - 14] * 2, color="white", lw=3)
-                ax.text(12, image.shape[0] - 20, "1 mm", color="white", fontsize=9, va="bottom")
+                bar = 500 / cut["um"]
+                ax.plot([10, 10 + bar], [image.shape[0] - 11] * 2, color="white", lw=3)
+                ax.text(10, image.shape[0] - 16, "0.5 mm", color="white", fontsize=9, va="bottom")
     ax = fig.add_subplot(shares[1])
     reports = sorted(reports, key=lambda q: q["without_map"]["median"])
     for y, q in enumerate(reports):
@@ -135,11 +152,11 @@ def draw(cuts, reports, target):
     plt.close(fig)
 
 
-def make(root, shown, target, source=None, plane="xy"):
+def make(root, shown, target, source=None):
     """The picture for all reports under `root`; `shown` names the scrolls whose windows are drawn."""
     meta = catalogue.load(source)
     found = [(folder, q) for folder, q in reports_in(root) if q["passed"]]
-    cuts = [windows(folder, q["pair"], meta, plane=plane) for folder, q in found if q["pair"]["scroll"] in shown]
+    cuts = [windows(folder, q["pair"], meta) for folder, q in found if q["pair"]["scroll"] in shown]
     cuts.sort(key=lambda c: shown.index(c["scroll"]))
     draw(cuts, [q for _, q in found], target)
 
@@ -164,9 +181,10 @@ def helix(root, target, columns=5, bare=5):
         with open(os.path.join(folder, "blocks.csv")) as f:
             rows = [r for r in csv.DictReader(f) if r["new_z"] and not r["refused"]]
         old = np.array([[float(r[k]) for k in ("old_z", "old_y", "old_x")] for r in rows])
-        height = np.array([float(r["new_z"]) for r in rows]) - (old @ fine.matrix[0, :3] + fine.matrix[0, 3])
         term = next(t for t in fine.bend.terms if t.kind == "helix")
         table = fine.bend.fitted("helix")[0]
+        # What is left once the matrix and the smooth part of the fine map are taken out: the helix and the noise.
+        height = np.array([float(r["new_z"]) for r in rows]) - fine.there(old)[:, 0] + term.height(old) @ table
         line = table[:term.nodes] + hats(np.linspace(0, 1, term.nodes), term.coarse) @ \
             table[term.nodes + 2:].reshape(term.coarse, -1).mean(1)
         middle = (old[:, 0] > term.low) & (old[:, 0] < term.high)
@@ -189,14 +207,14 @@ def helix(root, target, columns=5, bare=5):
         ax.set_title(f"{pair['scroll']}  {pair['um_old']} \u00b5m", fontsize=9.5, loc="left", color=INK)
         ax.used = True
     for ax in places:
-        ax.set_ylim(-2.6, 2.6), ax.set_xlim(0, 1), ax.set_yticks([-2, 0, 2]), ax.set_xticks([0, 0.5, 1], ["0", "half", "1 turn"])
+        ax.set_ylim(-2.6, 2.6), ax.set_xlim(0, 1), ax.set_yticks([-2, 0, 2]), ax.set_xticks([0, 0.5, 1], ["0", "\u00bd", "1"])
         ax.grid(axis="y", color="#ecebe6", lw=0.8)
         ax.tick_params(length=0)
         for s in ax.spines.values():
             s.set_visible(False)
         if not getattr(ax, "used", False):
             ax.set_visible(False)
-    fig.supxlabel("place along one turn of the scan, from jump to jump", fontsize=10, y=0.012)
+    fig.supxlabel("place on the screw line of the scan, in turns, counted from the jump", fontsize=10, y=0.012)
     fig.supylabel("height error of the old volume, voxels", fontsize=10, x=0.012)
     fig.subplots_adjust(left=0.065, right=0.99, top=1 - 0.32 / (1.95 * rows + 0.9), bottom=0.62 / (1.95 * rows + 0.9),
                         hspace=0.34, wspace=0.08)

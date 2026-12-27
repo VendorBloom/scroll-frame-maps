@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import sys
@@ -91,6 +92,14 @@ def run_entry(args):
     return 0
 
 
+def run_trial(args):
+    from . import trial
+
+    trial.run(args.folder, [os.path.dirname(p) for p in sorted(glob.glob(os.path.join(args.folder, "**", "fine_map.json"),
+                                                            recursive=True))], args.catalogue)
+    return 0
+
+
 def run_table(args):
     print(report.table(args.folder), end="")
     return 0
@@ -100,7 +109,7 @@ def run_picture(args):
     from . import picture
 
     if args.show:
-        picture.make(args.folder, args.show, args.target, args.catalogue, args.plane)
+        picture.make(args.folder, args.show, args.target, args.catalogue)
     else:
         picture.helix(args.folder, args.target)
     return 0
@@ -142,6 +151,10 @@ def main(argv=None):
     c.add_argument("target")
     c.set_defaults(run=run_entry)
 
+    c = commands.add_parser("trial", help="try the maps under a folder on published surfaces of the old volumes")
+    c.add_argument("folder")
+    c.set_defaults(run=run_trial)
+
     c = commands.add_parser("table", help="the result table of all reports under a folder")
     c.add_argument("folder")
     c.set_defaults(run=run_table)
@@ -151,7 +164,6 @@ def main(argv=None):
     c.add_argument("folder")
     c.add_argument("target")
     c.add_argument("--show", nargs="+", help="scrolls whose windows are drawn")
-    c.add_argument("--plane", default="xy", choices=["xy", "xz"])
     c.set_defaults(run=run_picture)
 
     args = parser.parse_args(argv)
