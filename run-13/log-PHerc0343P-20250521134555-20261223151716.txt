@@ -1,0 +1,15 @@
+PHerc0343P: 20250521134555-8.640um-1.2m-116keV-masked.zarr to 20261223151716-8.640um-1.2m-116keV-vctomo-pag1000-masked-fast-q1-c64-v0.3.2.vcd3d.zarr
+  step open, old [5398, 5057, 5057], new [5398, 5057, 5057], coarse [8.0, 8.0], seconds 2.5
+  step plain guess, likeness 0.98, seconds 12.2
+  step level x2, blocks 240, usable 236, agree 236, median 0.31, ncc 0.986, seconds 35.0
+  step full resolution, blocks 2399, usable 2395, odd 0, held_out 480, matrix [0.4558, 1.2246], fine [0.0577, 0.2142], terms ['helix'], ncc 0.955, seconds 442.5
+### PHerc0343P 20250521134555 to 20261223151716
+- one matrix: **grade B**, 480 of 480 held-out blocks: median **0.4558**, p90 **1.2246**, max 2.0415, over 1 voxel 86; outer windings 0.515 / 1.2626; fitted blocks 0.532 / 1.1596
+- fine map: **grade A**, 480 of 480 held-out blocks: median **0.0577**, p90 **0.2142**, max 1.2719, over 1 voxel 3; outer windings 0.0712 / 0.2416; fitted blocks 0.0349 / 0.1356
+- fine map: terms ['helix'], stiffness 0.1, helix {'pitch': 1067.4, 'height_error': [-0.94, 0.73], 'stands_still_below': 1041, 'and_above': 4154}, steps [], left-out layers {'none': 0.2234, 'rings': 0.1455, 'helix': 0.145}, odd blocks 0
+- same blocks without a map: median 5.8921, max 11.5533; slices only stretched: median 5.8921, max 11.5533
+- scale x y z [1.000036, 0.999983, 1.003379], largest tilt 0.0168 degrees, mirrored False, likeness 0.955, unsure 129, refused {'empty in the old volume': 4}
+- reserved highest third: old z from 3598.7, new z from 3594.6 to 3597.1
+
+
+written to out/PHerc0343P/20250521134555-20261223151716
