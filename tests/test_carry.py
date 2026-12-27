@@ -116,7 +116,7 @@ def test_the_whole_command_against_a_published_map(tmp_path):
     assert [g["from_volume_id"] for g in entry] == ["1", "2"]
     assert set(entry[0]["transforms"][0]) == {"to_volume_id", "revision", "created", "steps", "matrix", "derivation_path"}
     assert entry[0]["transforms"][0]["derivation_path"] == "1-2\u207b\u00b9"
-    assert "|S|1|2|" in report.table(tmp_path) and "|S|" not in report.table(tmp_path, finer=True)
+    assert "|S|1<br>2|" in report.table(tmp_path) and "|S|" not in report.table(tmp_path, finer=True)
     cli.main(["entry", str(tmp_path / "out" / "report.json"), str(tmp_path / "entry.json")])
     again = json.loads((tmp_path / "entry.json").read_text())
     assert np.allclose(again[1]["transforms"][0]["matrix"], entry[1]["transforms"][0]["matrix"])

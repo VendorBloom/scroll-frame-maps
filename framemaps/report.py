@@ -182,33 +182,35 @@ def table(root, finer=False):
     those whose old volume has smaller voxels."""
     def cell(q):
         h = q["held_out"]
-        return f"{h['median']:.2f} / {h['p90']:.2f} **{q['grade'] or 'left out'}**"
+        return f"{h['median']:.2f}&nbsp;/&nbsp;{h['p90']:.2f} **{q['grade'] or 'left out'}**"
 
     def found(f):
-        out = []
+        out, lost = [], []
         if f["helix"] and max(f["helix"]["height_error"]) >= 0.5:
             low, high = f["helix"]["height_error"]
             out.append(f"screw, {low:+.1f} to {high:+.1f}")
         for step in f["steps"]:
             if step["seen_in_the_slices"] and abs(step["jump_xyz"][2] - 1) < 0.2:
-                out.append(f"one slice lost after {int(step['old_z'])}")
+                lost.append(str(int(step["old_z"])))
             else:
                 out.append(f"jump of {step['jump_xyz'][2]:+.1f} at {step['old_z']:.0f}")
+        if lost:
+            out.append(f"slice{'s' * (len(lost) > 1)} lost after {', '.join(lost)}")
         return ", ".join(out)
 
-    lines = ["|Scroll|Old volume|New volume|No map|Slices stretched|One matrix|Fine map|Seen in the old volume|",
-             "|---|---|---|---|---|---|---|---|"]
+    lines = ["|Scroll|Old volume, new volume|No map|Slices stretched|One matrix|Fine map|Seen in the old volume|",
+             "|---|---|---|---|---|---|---|"]
     if finer:
-        lines = ["|Scroll|Old volume|Voxel, \u00b5m|New volume|One matrix|Fine map|", "|---|---|---|---|---|---|"]
+        lines = ["|Scroll|Old volume, new volume|Old voxel, \u00b5m|One matrix|Fine map|", "|---|---|---|---|---|"]
     for _, q in reports_in(root):
         pair = q["pair"]
         if finer != (pair["um_old"] / pair["um_new"] < 0.7):
             continue
+        start = f"|{pair['scroll']}|{pair['old']}<br>{pair['new']}|"
+        maps = f"{cell(q['matrix'])}|{cell(q['fine_map'])}|"
         if finer:
-            lines.append(f"|{pair['scroll']}|{pair['old']}|{pair['um_old']}|{pair['new']}|{cell(q['matrix'])}|"
-                         f"{cell(q['fine_map'])}|")
+            lines.append(f"{start}{pair['um_old']}|{maps}")
         else:
-            lines.append(f"|{pair['scroll']}|{pair['old']}|{pair['new']}|{q['without_map']['median']:.1f}|"
-                         f"{q['slices_only_stretched']['median']:.1f}|{cell(q['matrix'])}|{cell(q['fine_map'])}|"
+            lines.append(f"{start}{q['without_map']['median']:.1f}|{q['slices_only_stretched']['median']:.1f}|{maps}"
                          f"{found(q['fine_map'])}|")
     return "\n".join(lines) + "\n"
