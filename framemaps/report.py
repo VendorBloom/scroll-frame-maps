@@ -95,7 +95,7 @@ def summary(facts):
                      f"fitted blocks {q['fitted']['median']} / {q['fitted']['p90']}"
                      + "".join(f"; {w}" for w in q["why_not"]))
     f = facts["fine_map"]
-    lines += [f"- fine map: terms {f['terms']}, stiffness {f['stiffness']:.3g}, helix {f['helix']}, step {f['step']}, "
+    lines += [f"- fine map: terms {f['terms']}, stiffness {f['stiffness']:.3g}, helix {f['helix']}, steps {f['steps']}, "
               f"left-out layers {f['left_out_layers_mean']}, odd blocks {f['odd_blocks']}",
               f"- same blocks without a map: median {facts['without_map']['median']}, max {facts['without_map']['max']}; "
               f"slices only stretched: median {facts['slices_only_stretched']['median']}, "
@@ -171,9 +171,11 @@ def table(root):
         if f["helix"] and max(f["helix"]["height_error"]) >= 0.5:
             low, high = f["helix"]["height_error"]
             out.append(f"helix, {low:+.1f} to {high:+.1f}")
-        if f["step"]:
-            out.append(f"one slice lost after {int(f['step']['old_z'])}" if f["step"]["jump_xyz"][2] > 0.5 else
-                       f"jump of {f['step']['jump_xyz'][2]:+.1f} at {f['step']['old_z']:.0f}")
+        for step in f.get("steps", [f["step"]] if f.get("step") else []):
+            if step["seen_in_the_slices"] and abs(step["jump_xyz"][2] - 1) < 0.2:
+                out.append(f"one slice lost after {int(step['old_z'])}")
+            else:
+                out.append(f"jump of {step['jump_xyz'][2]:+.1f} at {step['old_z']:.0f}")
         return ", ".join(out)
 
     lines = ["|Scroll|Old volume|New volume|No map|Slices stretched|One matrix|Fine map|Seen in the old volume|",

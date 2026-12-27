@@ -55,24 +55,26 @@ def cut_line(grid, height):
 
 def windows(folder, pair, meta, size=240, seed=0):
     """A slice of the old volume with a published surface, and the same in the new volume without and with the map.
-    The place: where the map moves the surface far, and blocks that were kept out of the fit lie near."""
+    The place: among those that the map moves far, the one where gaps and papyrus are easiest to tell apart."""
     listed = published_surfaces(meta["samples"][pair["scroll"]], pair["old"])
     carry = load_map(os.path.join(folder, "fine_map.json"))
-    best = None
-    for name, address in listed[:: max(1, len(listed) // 5)]:
+    old, new = open_levels(pair["old_url"])[0], open_levels(pair["new_url"])[0]
+    found = []
+    for name, address in listed[:: max(1, len(listed) // 4)]:
         surface = fetch(address)
         solid = ndimage.minimum_filter(np.isfinite(surface).all(-1), 9, mode="constant", cval=False)
         rows, columns = np.nonzero(solid)
         if len(rows) == 0:
             continue
-        pick = np.random.default_rng(seed).permutation(len(rows))[:400]
+        pick = np.random.default_rng(seed).permutation(len(rows))[:200]
         p = surface[rows[pick], columns[pick]]
-        moved = np.linalg.norm(carry(p) - p, axis=1)
-        k = int(np.argmax(moved))
-        if best is None or moved[k] > best[0]:
-            best = (float(moved[k]), name, surface, p[k])
-    moved, name, surface, centre = best
-    old, new = open_levels(pair["old_url"])[0], open_levels(pair["new_url"])[0]
+        moved = np.linalg.norm(carry(p) - p * pair["um_old"] / pair["um_new"], axis=1)
+        for k in np.argsort(-moved)[:12:3]:
+            low = np.round(p[k][::-1] - [0, size / 2, size / 2]).astype(int)
+            image = old.read(low, low + [1, size, size])
+            if (image > 0).mean() > 0.97:
+                found.append((float(image.std() / image.mean()), float(moved[k]), name, surface, p[k]))
+    _, moved, name, surface, centre = max(found, key=lambda f: f[0])
     ratio, there = pair["um_old"] / pair["um_new"], carry(centre)
 
     def window(level, at):
@@ -104,11 +106,11 @@ def draw(cuts, reports, target):
     rows = len(cuts)
     tall = 0.30 * len(reports) + 1.5
     fig = plt.figure(figsize=(12, 4.35 * rows + tall), dpi=125, facecolor="white")
-    shares = fig.add_gridspec(2, 1, height_ratios=[4.35 * rows, tall], hspace=0.09, left=0.02, right=0.98,
+    shares = fig.add_gridspec(2, 1, height_ratios=[4.35 * rows, tall], hspace=0.05, left=0.02, right=0.98,
                               top=1 - 0.05 / rows, bottom=0.55 / (4.35 * rows + tall))
     top = shares[0].subgridspec(rows, 3, wspace=0.03, hspace=0.16)
     for r, cut in enumerate(cuts):
-        words = [f"{cut['scroll']}, old volume, published surface", f"new volume, same coordinates",
+        words = [f"{cut['scroll']}, old volume, published surface", f"new volume, same coordinates: {cut['moved']:.0f} voxels off",
                  "new volume, carried through the map"]
         for c, (key, tint) in enumerate((("old", "#58a6ff"), ("same", "#ff6b6b"), ("mapped", "#4ddb9a"))):
             ax = fig.add_subplot(top[r, c])
@@ -182,7 +184,7 @@ def helix(root, target, columns=5, bare=5):
             rows = [r for r in csv.DictReader(f) if r["new_z"] and not r["refused"]]
         old = np.array([[float(r[k]) for k in ("old_z", "old_y", "old_x")] for r in rows])
         term = next(t for t in fine.bend.terms if t.kind == "helix")
-        table = fine.bend.fitted("helix")[0]
+        table = fine.bend.fitted()[fine.bend.terms.index(term)][0]
         # What is left once the matrix and the smooth part of the fine map are taken out: the helix and the noise.
         height = np.array([float(r["new_z"]) for r in rows]) - fine.there(old)[:, 0] + term.height(old) @ table
         line = table[:term.nodes] + hats(np.linspace(0, 1, term.nodes), term.coarse) @ \

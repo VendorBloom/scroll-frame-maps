@@ -98,10 +98,19 @@ def test_a_missing_slice_is_found_to_the_slice(tmp_path):
     a, b = pair(about_centres(np.eye(3), SHAPE, SHAPE, (0.4, 1, 0)), SHAPE, SHAPE, seed=41)
     torn = np.concatenate([a[:97], a[98:]])  # slice 97 is lost: 96 and 97 of the torn volume do not belong together
     result = find(write_old(tmp_path / "old.zarr", torn), write_new(tmp_path / "new.zarr", b), wanted=Settings(**SMALL))
-    step = result.fine_facts["step"]
+    step, = result.fine_facts["steps"]
     print(step, result.matrix_facts["held_out"], result.fine_facts["held_out"])
     assert step["old_z"] == 96.5 and abs(step["jump_xyz"][2] - 1) < 0.25
     assert result.fine_facts["passed"]
+
+
+def test_a_part_that_went_elsewhere_earns_no_grade(tmp_path):
+    """The upper quarter of the scroll lies elsewhere in the new volume: the rest fits, but the map must not pass."""
+    a, b = pair(about_centres(np.eye(3), SHAPE, SHAPE, (0.4, 1, 0)), SHAPE, SHAPE, seed=43)
+    b[168:] = np.random.default_rng(0).permutation(b[168:].reshape(56, -1), axis=0).reshape(56, 128, 128)
+    result = find(write_old(tmp_path / "old.zarr", a), write_new(tmp_path / "new.zarr", b), wanted=Settings(**SMALL))
+    print(result.fine_facts["held_out"], result.fine_facts["why_not"])
+    assert not result.passed
 
 
 def test_a_bend_that_no_map_can_follow_is_refused(tmp_path):
@@ -132,7 +141,7 @@ def test_the_helix_of_a_wrong_pitch_is_found_and_written_down():
     fine, facts = fit_fine(p[~out], q[~out], layer[~out], least_absolute(p[~out], q[~out]), axis)
     error = np.linalg.norm(fine.there(p[out]) - q[out], axis=1)
     print(facts, np.percentile(error, [50, 90]))
-    assert abs(facts["helix"]["pitch"] - 1050) < 1 and facts["step"] is None
+    assert abs(facts["helix"]["pitch"] - 1050) < 1 and facts["steps"] == []
     assert np.median(error) < 0.12 and np.percentile(error, 90) < 0.2
     again = FineMap.read(json.loads(json.dumps(fine.record("1", "2"))))
     assert np.abs(again.there(p) - fine.there(p)).max() < 1e-4

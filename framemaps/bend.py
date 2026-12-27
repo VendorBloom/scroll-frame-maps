@@ -199,15 +199,14 @@ class Bend:
                 - cdist(self._unit(part), ends) @ self.weights
         return out.reshape(p.shape)
 
-    def fitted(self, kind):
-        """The fitted numbers of a term: (height, plane), or None if it is not used."""
-        at = [4, 4]
+    def fitted(self):
+        """The fitted numbers of every term: (height, plane) each."""
+        at, out = [4, 4], []
         for term in self.terms:
             size = [len(q) for q in term.penalties()]
-            if term.kind == kind:
-                return [side[i:i + n] for side, i, n in zip(self.sides, at, size)]
+            out.append([side[i:i + n] for side, i, n in zip(self.sides, at, size)])
             at = [i + n for i, n in zip(at, size)]
-        return None
+        return out
 
 
 class FineMap:
@@ -379,9 +378,10 @@ def fit_fine(p, q, layer, matrix, axis_yx, look=None, folds=5):
         return best, max(s for s, v in zip(STIFF, scores) if v <= 1.005 * best)
 
     terms, (score, stiff) = [], judge([])
-    said, seen = {"none": round(score, 4)}, None
-    for kind in ("rings", "helix", "step", "rings"):  # the rings may show only once the helix is out of the way
-        if any(t.kind == kind for t in terms):
+    said, seen = {"none": round(score, 4)}, {}
+    # The rings may show only once the helix is out of the way, and one step after another.
+    for kind in ("rings", "helix", "step", "step", "step", "rings"):
+        if kind != "step" and any(t.kind == kind for t in terms):
             continue
         if kind == "rings":
             found = [Rings(axis_yx, np.hypot(*(p[:, 1:] - axis_yx).T).max())]
@@ -389,8 +389,10 @@ def fit_fine(p, q, layer, matrix, axis_yx, look=None, folds=5):
             found = find_helix(p, off - Bend(p, off, 1.0, terms, centre, scale)(p), axis_yx)
         else:
             step = find_step(p, off, axis_yx, terms)
-            seen = look(step.at) if step is not None and look is not None else None
-            found = [] if step is None else [step if seen is None else Step(seen[0])]
+            exact = look(step.at) if step is not None and look is not None else None
+            found = [] if step is None else [step if exact is None else Step(exact[0])]
+            if exact is not None:
+                seen[found[0].at] = exact[1]
         tried = [(*judge(terms + [term]), term) for term in found]
         if not tried:
             continue
@@ -401,18 +403,18 @@ def fit_fine(p, q, layer, matrix, axis_yx, look=None, folds=5):
     bend = Bend(p, off, stiff, terms, centre, scale)
     use = {t.kind: t for t in terms}
     facts = {"stiffness": stiff, "left_out_layers_mean": said, "blocks": len(p), "odd_blocks": int((~keep).sum()),
-             "terms": [t.kind for t in terms], "helix": None, "step": None}
+             "terms": [t.kind for t in terms], "helix": None, "steps": []}
     if "helix" in use:
         h = use["helix"]
-        t = bend.fitted("helix")[0]
+        t = bend.fitted()[terms.index(h)][0]
         t = t[:h.nodes] + hats(np.linspace(0, 1, h.nodes), h.coarse) @ t[h.nodes + 2:].reshape(h.coarse, -1).mean(1)
         facts["helix"] = {"pitch": round(h.pitch, 1), "height_error": [round(float(t.min() - t.mean()), 2),
                                                                       round(float(t.max() - t.mean()), 2)],
                           "stands_still_below": round(h.low) if h.low > -1e8 else None,
                           "and_above": round(h.high) if h.high < 1e8 else None}
-    if "step" in use:
-        up, flat = bend.fitted("step")
-        facts["step"] = {"old_z": round(use["step"].at, 1),
-                         "jump_xyz": [round(float(v), 2) for v in (flat[0].real, flat[0].imag, up[0])],
-                         "seen_in_the_slices": None if seen is None else seen[1]}
+    for term, (up, flat) in zip(terms, bend.fitted()):
+        if term.kind == "step":
+            facts["steps"].append({"old_z": round(term.at, 1),
+                                   "jump_xyz": [round(float(v), 2) for v in (flat[0].real, flat[0].imag, up[0])],
+                                   "seen_in_the_slices": seen.get(term.at)})
     return FineMap(matrix, bend), facts

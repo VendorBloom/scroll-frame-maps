@@ -24,7 +24,7 @@ from functools import lru_cache
 import numpy as np
 from scipy import fft, ndimage
 
-from .bend import fit_fine, least_absolute, lone_wolves
+from .bend import Bend, fit_fine, least_absolute, lone_wolves
 from .stores import InMemory, open_levels
 
 
@@ -247,12 +247,16 @@ def measure_block(level_a, level_b, m, origin, size, reach, order, passes, wante
     return out
 
 
-def measure(level_a, level_b, m, origins, size, reach, order, passes, wanted):
-    def one(origin):
-        return measure_block(level_a, level_b, m, origin, size, reach, order, passes, wanted)
+def measure(level_a, level_b, m, origins, size, reach, order, passes, wanted, shifts=None):
+    """measure_block for many blocks. `shifts`: how far from the map's place to start, for each block."""
+    def one(job):
+        origin, shift = job
+        start = np.hstack([m[:, :3], (m[:, 3] + shift)[:, None]])
+        return measure_block(level_a, level_b, start, origin, size, reach, order, passes, wanted)
 
+    shifts = np.zeros((len(origins), 3)) if shifts is None else shifts
     with ThreadPoolExecutor(wanted.threads) as pool:
-        return list(pool.map(one, [np.asarray(o) for o in origins]))
+        return list(pool.map(one, [(np.asarray(o), s) for o, s in zip(origins, shifts)]))
 
 
 # ---------------------------------------------------------------- where to put the blocks
@@ -504,13 +508,19 @@ def torn_slice(level, height, centres, reach=80, places=8):
     return (low + at + 0.5, round(float(clear), 1)) if clear > 8 else None
 
 
-def verdict(errors, asked, wanted):
-    """What the held-out blocks say about a map, and the grade it earns, if any."""
+def verdict(errors, asked, wanted, thin=()):
+    """What the held-out blocks say about a map, and the grade it earns, if any.
+
+    `asked`: held-out blocks that are not empty in either volume. If more than one in twenty of them, or most of
+    those of one layer (`thin`), are not found again, a part of the scroll went somewhere the map does not know of:
+    then the blocks that were found say nothing about the rest, and there is no grade."""
     held = spread_of(errors)
     why, grade = [], None
-    if held["blocks"] < wanted.least_held_out or held["blocks"] < 0.5 * asked:
-        why.append(f"only {held['blocks']} of {asked} held-out blocks could be measured")
-    else:
+    if held["blocks"] < wanted.least_held_out or held["blocks"] < 0.95 * asked:
+        why.append(f"only {held['blocks']} of {asked} held-out blocks were found again")
+    if len(thin):
+        why.append(f"hardly any block found again in the layers {list(thin)}")
+    if not why:
         grade = next((g for g, (mid, most) in GRADES.items() if held["median"] <= mid and held["p90"] <= most), None)
         if grade is None:
             why.append(f"held-out median {held['median']} and 90th percentile {held['p90']} miss {GRADES['B']}")
@@ -552,16 +562,18 @@ def find(old, new, um_old=1.0, um_new=1.0, wanted=None, say=print):
     last = max(1.0, 2.0 ** round(np.log2(um_new / um_old)))
     rungs = sorted({v.factor for v in levels_a if last <= v.factor < coarse_a.factor}, reverse=True)
     rungs = [f for f in rungs if f in (last, last * 2, last * 8)] or [levels_a[0].factor]
-    rng = np.random.default_rng(wanted.seed)
+    rng, bend = np.random.default_rng(wanted.seed), None
     for factor in rungs:
         final = factor == rungs[-1]
         level_a = next(v for v in levels_a if v.factor == factor)
         level_b = min(levels_b, key=lambda v: abs(np.log(v.factor * um_new / (factor * um_old))))
         edge = min(wanted.block, max(16, min(level_a.shape) // 3 // 2 * 2))
         size = (edge,) * 3
-        origins, slab = place_blocks(level_a, coarse_a, coarse_b, m, size, wanted.per_slab if final else 4,
+        origins, slab = place_blocks(level_a, coarse_a, coarse_b, m, size, wanted.per_slab if final else 6,
                                      wanted.slabs, rng, 0.999 if final else 0.98)
-        found = measure(level_a, level_b, m, origins, size, edge // 4, 3 if final else 1, 2, wanted)
+        middles = factor * (np.asarray(origins) + (edge - 1) / 2) + (factor - 1) / 2
+        found = measure(level_a, level_b, m, origins, size, edge // 4, 3 if final else 1, 2, wanted,
+                        None if bend is None else bend(middles))
         good = [f for f in found if f["why"] is None]
         if not final:
             if len(good) < 12:
@@ -569,7 +581,10 @@ def find(old, new, um_old=1.0, um_new=1.0, wanted=None, say=print):
                 continue
             p, q = np.array([f["centre"] for f in good]), np.array([f["there"] for f in good])
             m, kept = fit_robust(p, q, 3 * level_b.factor)
-            error = np.linalg.norm(apply(m, p) - q, axis=1)
+            off = q - apply(m, p)
+            error = np.linalg.norm(off, axis=1)
+            tame = ~lone_wolves(p, off, 3 * level_b.factor)
+            bend = Bend(p[tame], off[tame], 0.1, rounds=1) if tame.sum() > 30 else None
             note(step=f"level x{factor:g}", blocks=len(found), usable=len(good), agree=int(kept.sum()),
                  median=round(float(np.median(error)), 2), ncc=round(float(np.median([f["ncc"] for f in good])), 3))
 
@@ -589,9 +604,12 @@ def find(old, new, um_old=1.0, um_new=1.0, wanted=None, say=print):
     for f, e, g in zip(good, np.linalg.norm(apply(m, centres) - places, axis=1),
                        np.linalg.norm(fine.there(centres) - places, axis=1)):
         f["error"], f["fine_error"] = float(e), float(g)
-    asked = sum(f["held_out"] for f in found)
-    single = verdict([f["error"] for f in held], asked, wanted) | {"fitted": spread_of([f["error"] for f in into])}
-    bent = verdict([f["fine_error"] for f in held], asked, wanted) | \
+    solid = [f for f in found if not (f["why"] or "").startswith("empty")]
+    asked = sum(f["held_out"] for f in solid)
+    shares = {k: np.mean([f["why"] is None for f in solid if f["slab"] == k]) for k in {f["slab"] for f in solid}}
+    thin = sorted(k for k, share in shares.items() if share < 0.5)
+    single = verdict([f["error"] for f in held], asked, wanted, thin) | {"fitted": spread_of([f["error"] for f in into])}
+    bent = verdict([f["fine_error"] for f in held], asked, wanted, thin) | \
         {"fitted": spread_of([f["fine_error"] for f in into])} | how
     note(step="full resolution", blocks=len(found), usable=len(good), odd=int(wolves.sum()), held_out=len(held),
          matrix=[single["held_out"]["median"], single["held_out"]["p90"]],

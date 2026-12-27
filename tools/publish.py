@@ -3,6 +3,7 @@
 A later run replaces an earlier one of the same pair of volumes. Pairs that end in a volume of 23 December 2026 go to
 maps/ if a map earns a grade; if none does, only their numbers are listed. All other pairs are checks of the method."""
 
+import csv
 import json
 import shutil
 import sys
@@ -20,12 +21,25 @@ for run in runs:
         pair = facts["pair"]
         newest[pair["scroll"], pair["old"], pair["new"]] = (Path(folder), facts, run)
 
+
+def whole(folder):
+    """True if nearly every block that is not empty was found again, in every layer: the rule of the package, asked
+    once more of the list of blocks itself, so that no map goes out that knows only a part of its scroll."""
+    layers = {}
+    with open(folder / "blocks.csv") as f:
+        for row in csv.DictReader(f):
+            if not row["refused"].startswith("empty"):
+                layers.setdefault(row["layer"], []).append(not row["refused"])
+    every = [found for layer in layers.values() for found in layer]
+    return sum(every) >= 0.95 * len(every) and all(sum(layer) >= 0.5 * len(layer) for layer in layers.values())
+
+
 shutil.rmtree(root / "maps", ignore_errors=True)
 shutil.rmtree(root / "checks", ignore_errors=True)
 samples, failed = {}, []
 for (scroll, old, new), (folder, facts, run) in sorted(newest.items()):
     wanted = new.startswith(DAY)
-    if wanted and not facts["passed"]:
+    if wanted and not (facts["passed"] and whole(folder)):
         failed.append((scroll, old, new, facts))
         continue
     target = root / ("maps" if wanted else "checks") / scroll / f"{old}-{new}"
@@ -46,7 +60,8 @@ if failed:
     text += ["Measured, but no map earned a grade:", ""]
     for scroll, old, new, facts in failed:
         h = facts["fine_map"]["held_out"]
-        text.append(f"- {scroll} {old} to {new}: fine map {h['median']} / {h['p90']}")
+        text.append(f"- {scroll} {old} to {new}: {h['blocks']} of {h['asked']} held-out blocks found again, "
+                    f"fine map {h['median']} / {h['p90']} on those")
 text += ["", "## The reserved third", "", "The 3D ink prize reserves the highest third of the old volume, in every reconstruction. Slices of the "
          "new volume from the first number on belong to it at least in part, from the second on entirely.", "",
          "|Scroll|Old volume, from slice|New volume, from slice|", "|---|---|---|"]
