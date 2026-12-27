@@ -1,0 +1,16 @@
+PHerc0191: 20250821151635-9.362um-1.2m-113keV-masked.zarr to 20261223220531-9.362um-1.2m-113keV-vctomo-pag1000-masked-fast-q1-c64-v0.3.2.vcd3d.zarr
+  step open, old [18977, 8387, 8387], new [18989, 8388, 8388], coarse [32.0, 32.0], seconds 2.2
+  step plain guess, likeness 0.987, seconds 7.7
+  step level x8, blocks 132, usable 132, agree 132, median 0.37, ncc 0.966, seconds 26.2
+  step level x2, blocks 160, usable 157, agree 157, median 0.36, ncc 0.985, seconds 51.2
+  step full resolution, blocks 2400, usable 2345, odd 4, held_out 472, matrix [0.1717, 1.2195], fine [0.1327, 0.4888], helix None, ncc 0.955, seconds 506.4
+### PHerc0191 20250821151635 to 20261223220531
+- one matrix: **NOT PASSED**, 472 of 480 held-out blocks: median **0.1717**, p90 **1.2195**, max 3.4773, over 1 voxel 53; outer windings 0.4842 / 3.0918; fitted blocks 0.1776 / 0.9474; held-out 90th percentile 1.2195 over 1.0
+- fine map: **PASSED**, 472 of 480 held-out blocks: median **0.1327**, p90 **0.4888**, max 2.1485, over 1 voxel 14; outer windings 0.2827 / 0.8225; fitted blocks 0.0423 / 0.1683
+- bend: stiffness 0.0316, helix None
+- same blocks without a map: median 29.56, max 48.2261; slices only stretched: median 22.4834, max 36.8268
+- scale x y z [1.000112, 1.000076, 1.002697], largest tilt 0.0014 degrees, mirrored False, likeness 0.955, unsure 152, refused {'empty in the new volume': 18, 'empty in the old volume': 26, 'not alike': 11}
+- reserved highest third: old z from 12651.3, new z from 12684.5 to 12685.7
+
+
+written to out/20250821151635-20261223220531/PHerc0191

@@ -1,0 +1,17 @@
+PHerc0125: 20250821151825-9.362um-1.2m-113keV-masked.zarr to 20261202110721-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr
+  step open, old [20840, 8387, 8387], new [20976, 8387, 8387], coarse [32.0, 32.0], seconds 0.8
+  step plain guess, likeness 0.988, seconds 5.2
+  step level x8, blocks 147, usable 147, agree 147, median 0.36, ncc 0.972, seconds 15.9
+  step level x2, blocks 160, usable 159, agree 159, median 0.37, ncc 0.973, seconds 31.0
+  step full resolution, blocks 2400, usable 2350, odd 0, held_out 472, matrix [0.3243, 0.6668], fine [0.1551, 0.3089], helix None, ncc 0.933, seconds 333.8
+### PHerc0125 20250821151825 to 20261202110721
+- one matrix: **NOT PASSED**, 472 of 480 held-out blocks: median **0.3243**, p90 **0.6668**, max 1.8273, over 1 voxel 27; outer windings 0.5503 / 1.1837; fitted blocks 0.3181 / 0.835; held-out median 0.3243 over 0.3
+- fine map: **PASSED**, 472 of 480 held-out blocks: median **0.1551**, p90 **0.3089**, max 1.117, over 1 voxel 2; outer windings 0.1926 / 0.3997; fitted blocks 0.0547 / 0.1333
+- bend: stiffness 0.0316, helix None
+- same blocks without a map: median 31.3272, max 52.5952; slices only stretched: median 46.0314, max 76.5193
+- scale x y z [0.999873, 0.999886, 1.002761], largest tilt 0.0015 degrees, mirrored False, likeness 0.933, unsure 56, refused {'empty in the new volume': 7, 'empty in the old volume': 43}
+- against the published map: apart median **0.1267**, p90 0.2744, max **0.4112** voxels; their error on our held-out blocks: median 0.3097, p90 0.8547
+- reserved highest third: old z from 13893.3, new z from 13929.8 to 13930.4
+
+
+written to out/20250821151825-20261202110721/PHerc0125

@@ -1,0 +1,16 @@
+PHerc1447: 20250521151220-8.640um-1.2m-116keV-masked.zarr to 20261223155235-8.640um-1.2m-116keV-vctomo-pag1000-masked-fast-q1-c64-v0.3.2.vcd3d.zarr
+  step open, old [24297, 8343, 8343], new [24298, 8343, 8343], coarse [32.0, 32.0], seconds 2.3
+  step plain guess, likeness 0.987, seconds 6.8
+  step level x8, blocks 160, usable 158, agree 158, median 0.49, ncc 0.981, seconds 24.7
+  step level x2, blocks 160, usable 153, agree 153, median 0.58, ncc 0.976, seconds 48.2
+  step full resolution, blocks 2400, usable 2324, odd 0, held_out 465, matrix [0.8472, 1.4061], fine [0.2399, 0.4517], helix {'pitch_voxels': 1050.28, 'height_error_from': -1.46, 'height_error_to': 1.31}, ncc 0.949, seconds 443.9
+### PHerc1447 20250521151220 to 20261223155235
+- one matrix: **NOT PASSED**, 465 of 480 held-out blocks: median **0.8472**, p90 **1.4061**, max 1.9817, over 1 voxel 162; outer windings 0.9026 / 1.3175; fitted blocks 0.8114 / 1.3856; held-out median 0.8472 over 0.3; held-out 90th percentile 1.4061 over 1.0
+- fine map: **PASSED**, 465 of 480 held-out blocks: median **0.2399**, p90 **0.4517**, max 3.1958, over 1 voxel 10; outer windings 0.2883 / 0.48; fitted blocks 0.2238 / 0.4332
+- bend: stiffness 100, helix {'pitch_voxels': 1050.28, 'height_error_from': -1.46, 'height_error_to': 1.31}
+- same blocks without a map: median 39.7779, max 71.0803; slices only stretched: median 40.2348, max 71.1922
+- scale x y z [0.99994, 0.999977, 1.003363], largest tilt 0.0027 degrees, mirrored False, likeness 0.949, unsure 209, refused {'empty in the new volume': 2, 'empty in the old volume': 73, 'not alike': 1}
+- reserved highest third: old z from 16198.0, new z from 16172.7 to 16175.2
+
+
+written to out/20250521151220-20261223155235/PHerc1447
