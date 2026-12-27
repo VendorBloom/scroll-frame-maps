@@ -11,6 +11,10 @@ on:
         required: true
         default: "PHerc1447 PHerc0814"
 
+      repeat:
+        description: "numbers of a second, independent set of runs to compare with"
+        required: false
+
 permissions:
   contents: write
 
@@ -21,15 +25,16 @@ jobs:
     env:
       RUNS: ${{ inputs.runs }}
       SHOW: ${{ inputs.show }}
+      REPEAT: ${{ inputs.repeat }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.13"}
       - run: pip install -q ".[picture]"
       - run: |
-          [[ "$RUNS $SHOW" =~ ^[A-Za-z0-9\ ]+$ ]]
+          [[ "$RUNS $SHOW $REPEAT" =~ ^[A-Za-z0-9\ ]+$ ]]
           git fetch -q origin results && git worktree add -q ../results origin/results
-          python tools/publish.py ../results $RUNS | tee -a "$GITHUB_STEP_SUMMARY"
+          python tools/publish.py ../results $RUNS ${REPEAT:+--repeat "$REPEAT"} | tee -a "$GITHUB_STEP_SUMMARY"
           cat maps/README.md >> "$GITHUB_STEP_SUMMARY"
           mkdir -p docs
           python -m framemaps trial maps | tee -a "$GITHUB_STEP_SUMMARY"
