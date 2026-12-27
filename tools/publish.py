@@ -47,6 +47,12 @@ if failed:
     for scroll, old, new, facts in failed:
         h = facts["fine_map"]["held_out"]
         text.append(f"- {scroll} {old} to {new}: fine map {h['median']} / {h['p90']}")
+text += ["", "## The reserved third", "", "The 3D ink prize reserves the highest third of the old volume, in every reconstruction. Slices of the "
+         "new volume from the first number on belong to it at least in part, from the second on entirely.", "",
+         "|Scroll|Old volume, from slice|New volume, from slice|", "|---|---|---|"]
+for _, facts in report.reports_in(root / "maps"):
+    q = facts["reserved_third"]
+    text.append(f"|{facts['pair']['scroll']}|{q['old_z_from']:.0f}|{q['new_z_from_lowest']:.0f} to {q['new_z_from_highest']:.0f}|")
 (root / "maps" / "README.md").write_text("\n".join(text) + "\n")
 (root / "maps" / "volume_transforms.json").write_text(json.dumps({"samples": samples}, indent=1, ensure_ascii=False))
 front = root / "README.md"

@@ -218,7 +218,7 @@ class FineMap:
         p = np.asarray(p, float)
         return p @ self.matrix[:, :3].T + self.matrix[:, 3] + self.bend(p)
 
-    def back(self, q, rounds=6):
+    def back(self, q, rounds=8):
         """The way back, by correcting a first guess with the way there until nothing is left. Next to a jump of the
         helix or a step no place, or two, may lead to q; there the result is off by up to the size of the jump."""
         linear = np.linalg.inv(self.matrix[:, :3]).T
