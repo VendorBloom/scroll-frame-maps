@@ -1,0 +1,25 @@
+name: unpack
+# The files of this repository are uploaded as one archive; this puts them in their places.
+on:
+  push:
+    branches: [main]
+    paths: ["incoming/bundle.tar.gz"]
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          tar -tzf incoming/bundle.tar.gz | { ! grep -E '(^/|\.\.|^\.github/|^\./\.github/)'; }
+          tar -xzf incoming/bundle.tar.gz
+          message=$(cat incoming/message.txt 2>/dev/null || echo "Update files")
+          git rm -q --cached -r incoming && rm -rf incoming
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "$message"
+          git push -q
