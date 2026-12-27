@@ -9,7 +9,7 @@ on:
       show:
         description: "scrolls whose windows are drawn in the picture"
         required: true
-        default: "PHerc0358 PHerc1447"
+        default: "PHerc1447 PHerc0814"
 
 permissions:
   contents: write
@@ -17,7 +17,7 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       RUNS: ${{ inputs.runs }}
       SHOW: ${{ inputs.show }}
@@ -32,10 +32,11 @@ jobs:
           python tools/publish.py ../results $RUNS | tee -a "$GITHUB_STEP_SUMMARY"
           cat maps/README.md >> "$GITHUB_STEP_SUMMARY"
           mkdir -p docs
+          python -m framemaps trial maps | tee -a "$GITHUB_STEP_SUMMARY"
           python -m framemaps picture maps docs/proof.png --show $SHOW
           python -m framemaps picture maps docs/helix.png
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A maps checks docs README.md
+          git add -A .
           git commit -qm "Maps, checks and picture from runs $RUNS"
           git push -q
