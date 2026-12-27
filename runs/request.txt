@@ -1,0 +1,4 @@
+# Pushing a change to this file starts the workflow "measure" with these jobs.
+pairs
+PHerc0172:20241024131838:20261206143101
+blocks=12
