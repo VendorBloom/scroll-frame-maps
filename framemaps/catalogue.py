@@ -27,6 +27,13 @@ def load(source=None):
     return reply.json()
 
 
+def by_id(listed):
+    """(id, entry) of a list of the catalogue. The short catalogue keeps the ids only as the names of the entries."""
+    if isinstance(listed, dict):
+        return list(listed.items())
+    return [(entry["id"], entry) for entry in listed or []]
+
+
 def address(data):
     """The public address of one published piece of data."""
     for origin in data.get("origins") or []:
@@ -39,14 +46,13 @@ def address(data):
 def volumes(sample):
     """The CT volumes of a scroll by id: address, shape (z, y, x), voxel size in micrometres."""
     out = {}
-    listed = sample.get("volumes") or {}
-    for volume in listed.values() if isinstance(listed, dict) else listed:
+    for name, volume in by_id(sample.get("volumes")):
         data = {d.get("type"): address(d) for d in reversed(volume.get("data") or [])}
         where = data.get("ome-zarr") or data.get("ome-zarr-vcd3d")
         if not where:
             continue
         facts = volume.get("properties") or {}
-        out[volume["id"]] = {"id": volume["id"], "url": where, "shape": facts.get("shape"),
+        out[name] = {"id": name, "url": where, "shape": facts.get("shape"),
                              "um": facts.get("pixel_size_um"), "keV": facts.get("energy_keV"),
                              "types": sorted(k for k in data if k)}
     return out
@@ -63,9 +69,7 @@ def transforms(sample):
 
 
 def segment_count(sample, volume_id):
-    listed = sample.get("segments") or {}
-    return sum(s.get("original_volume_id") == volume_id
-               for s in (listed.values() if isinstance(listed, dict) else listed))
+    return sum(s.get("original_volume_id") == volume_id for _, s in by_id(sample.get("segments")))
 
 
 def pairs(meta, day="20261223"):

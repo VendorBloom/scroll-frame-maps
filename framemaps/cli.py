@@ -55,17 +55,13 @@ def run_pairs(args):
               f"{'yes' if r['published'] else 'no'}")
     if args.dump:
         # What the catalogue says about these scrolls, without the long lists of surfaces.
-        meta = catalogue.load(args.catalogue)
         out = {"pairs": rows, "scrolls": {}}
-        for name, sample in meta["samples"].items():
-            have = catalogue.volumes(sample)
-            if not any(v >= "20261130" for v in have):
-                continue
-            listed = sample.get("volumes") or {}
-            out["scrolls"][name] = {
-                "volumes": listed if isinstance(listed, dict) else {v["id"]: v for v in listed},
-                "volume_transforms": sample["sample"].get("properties", {}).get("volume_transforms"),
-                "surfaces_on": {v: catalogue.segment_count(sample, v) for v in have}}
+        for name, sample in catalogue.load(args.catalogue)["samples"].items():
+            have, segments = catalogue.volumes(sample), catalogue.by_id(sample.get("segments"))
+            if any(v >= "20261130" for v, _ in catalogue.by_id(sample.get("volumes"))):
+                out["scrolls"][name] = {"sample": sample.get("sample"), "volumes": sample.get("volumes"),
+                                        "surfaces": len(segments), "one_surface": segments[:1],
+                                        "surfaces_on": {v: catalogue.segment_count(sample, v) for v in have}}
         with open(args.dump, "w") as f:
             json.dump(out, f, indent=1, ensure_ascii=False)
     return 0
