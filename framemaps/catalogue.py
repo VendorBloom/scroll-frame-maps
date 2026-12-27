@@ -44,15 +44,18 @@ def address(data):
 
 
 def volumes(sample):
-    """The CT volumes of a scroll by id: address, shape (z, y, x), voxel size in micrometres."""
+    """The CT volumes of a scroll by id: address, shape (z, y, x), voxel size in micrometres.
+
+    Many volumes are published twice, plain and packed with vc-delta3d (without loss). `url` is the plain copy,
+    where a block that is one chunk is one request; `small_url` the packed one, which costs less to read elsewhere."""
     out = {}
     for name, volume in by_id(sample.get("volumes")):
         data = {d.get("type"): address(d) for d in reversed(volume.get("data") or [])}
-        where = data.get("ome-zarr") or data.get("ome-zarr-vcd3d")
-        if not where:
+        plain, packed = data.get("ome-zarr"), data.get("ome-zarr-vcd3d")
+        if not (plain or packed):
             continue
         facts = volume.get("properties") or {}
-        out[name] = {"id": name, "url": where, "shape": facts.get("shape"),
+        out[name] = {"id": name, "url": plain or packed, "small_url": packed or plain, "shape": facts.get("shape"),
                              "um": facts.get("pixel_size_um"), "keV": facts.get("energy_keV"),
                              "types": sorted(k for k in data if k)}
     return out

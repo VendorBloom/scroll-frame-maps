@@ -21,7 +21,7 @@ def pick(meta, scroll, old=None, new=None):
                 [v for v in have if v < new]
         old = max(older, key=lambda v: (catalogue.segment_count(sample, v), v))
     a, b = have[old], have[new]
-    return {"scroll": scroll, "old": old, "new": new, "old_url": a["url"], "new_url": b["url"],
+    return {"scroll": scroll, "old": old, "new": new, "old_url": a["url"], "new_url": b["small_url"],
             "old_name": a["url"].rstrip("/").split("/")[-1], "new_name": b["url"].rstrip("/").split("/")[-1],
             "um_old": a["um"], "um_new": b["um"]}
 
