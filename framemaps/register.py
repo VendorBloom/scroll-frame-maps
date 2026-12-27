@@ -5,8 +5,9 @@
    about the long axis is tried.
 2. Ladder: at finer and finer levels, blocks of the old volume are matched to the new one by phase
    correlation, and an affine map is fitted to the matches.
-3. Finish: 128^3 blocks at full resolution. Whole layers of the scroll (every fifth) are kept out
-   of the fit, and the error is read on the blocks of those layers only.
+3. Finish: many small blocks at full resolution. Whole layers of the scroll (every fifth) are kept out
+   of the fit, and the error is read on the blocks of those layers only. Two maps are fitted to the other
+   layers: one matrix, as the catalogue holds it, and the fine map of bend.py.
 
 Matrices in this file are 3x4, in array order (z, y, x), and take a level-0 voxel index of the old
 volume to one of the new volume. `swap_axes` turns them into the catalogue's (x, y, z) order.
@@ -23,15 +24,16 @@ from functools import lru_cache
 import numpy as np
 from scipy import fft, ndimage
 
+from .bend import fit_fine, least_absolute, lone_wolves
 from .stores import InMemory, open_levels
 
 
 @dataclass
 class Settings:
-    slabs: int = 25          # layers of equal height along the scroll
-    per_slab: int = 12       # blocks measured in each layer at full resolution
+    slabs: int = 40          # layers of equal height along the scroll
+    per_slab: int = 60       # blocks measured in each layer at full resolution
     keep_out: int = 5        # every how many layers one is kept out of the fit
-    block: int = 128         # block edge at full resolution, in voxels
+    block: int = 64          # block edge at full resolution, in voxels
     coarse_side: int = 760   # the whole volume is held in memory at the first level this small
     seed: int = 1
     threads: int = 4
@@ -40,8 +42,10 @@ class Settings:
     cover: float = 0.98      # share of its voxels that are not empty, in both volumes
     ncc: float = 0.30        # likeness of the two blocks once aligned (windowed correlation)
     clear: float = 12.0      # height of the correlation peak over its background, in deviations
-    agree: float = 0.50      # the two readings of the shift, peak and refined, may differ by this
-    # The limits a scroll has to keep before its map is given out.
+    # Only a flag: the two readings of the shift, peak and refined, differ by more than this many voxels.
+    # Such blocks count, because they are not spread evenly: they sit where one of the volumes is torn or bent.
+    agree: float = 0.50
+    # The limits a map has to keep before it is given out.
     median_limit: float = 0.3
     p90_limit: float = 1.0
     least_held_out: int = 30
@@ -237,8 +241,7 @@ def measure_block(level_a, level_b, m, origin, size, reach, order, passes, wante
         out["why"] = "not alike"
     elif clear < wanted.clear:
         out["why"] = "no clear peak"
-    elif differ > wanted.agree:
-        out["why"] = "two readings differ"
+    out["unsure"] = differ > wanted.agree
     return out
 
 
@@ -451,13 +454,16 @@ def settle(coarse_a, coarse_b, m, wanted, rounds=5):
 @dataclass
 class Result:
     matrix: np.ndarray            # 3x4, (z, y, x), old level-0 index to new level-0 index
-    blocks: list                  # every full-resolution block: centre, there, slab, held_out, used, error ...
-    held_out: dict
-    fitted: dict
-    passed: bool
-    reasons: list
+    matrix_facts: dict            # held_out, fitted, passed, why_not
+    fine: object                  # FineMap, same direction and order
+    fine_facts: dict
+    blocks: list                  # every full-resolution block: centre, there, slab, held_out, error, fine_error ...
     history: list = field(default_factory=list)
     settings: dict = field(default_factory=dict)
+
+    @property
+    def passed(self):
+        return self.matrix_facts["passed"] or self.fine_facts["passed"]
 
 
 def spread_of(errors):
@@ -467,6 +473,19 @@ def spread_of(errors):
     return {"blocks": len(errors), "median": round(float(np.median(errors)), 4),
             "p90": round(float(np.percentile(errors, 90)), 4), "max": round(float(errors.max()), 4),
             "over_1": int((errors > 1).sum())}
+
+
+def verdict(errors, asked, wanted):
+    """What the held-out blocks say about a map, and whether it keeps the limits."""
+    held = spread_of(errors)
+    why = []
+    if held["blocks"] < wanted.least_held_out or held["blocks"] < 0.5 * asked:
+        why.append(f"only {held['blocks']} of {asked} held-out blocks could be measured")
+    if held["blocks"] and held["median"] > wanted.median_limit:
+        why.append(f"held-out median {held['median']} over {wanted.median_limit}")
+    if held["blocks"] and held["p90"] > wanted.p90_limit:
+        why.append(f"held-out 90th percentile {held['p90']} over {wanted.p90_limit}")
+    return {"held_out": held | {"asked": asked}, "passed": not why, "why_not": why}
 
 
 def find(old, new, um_old=1.0, um_new=1.0, wanted=None, say=print):
@@ -490,9 +509,8 @@ def find(old, new, um_old=1.0, um_new=1.0, wanted=None, say=print):
     m, like = settle(coarse_a, coarse_b, plain_guess(levels_a[0].shape, levels_b[0].shape, um_old / um_new), wanted)
     note(step="plain guess", likeness=round(like, 3))
     if like < wanted.sure:
-        starts = global_search(coarse_a, coarse_b, um_old, um_new, wanted.threads)
         tried = [(like, "plain", m)]
-        for score, job, start in starts:
+        for _score, job, start in global_search(coarse_a, coarse_b, um_old, um_new, wanted.threads):
             moved, alike = settle(coarse_a, coarse_b, start, wanted)
             tried.append((alike, job, moved))
         tried.sort(key=lambda t: -t[0])
@@ -504,55 +522,49 @@ def find(old, new, um_old=1.0, um_new=1.0, wanted=None, say=print):
     # The ladder. The last rung is where one voxel of the old volume is about one of the new, or finer.
     last = max(1.0, 2.0 ** round(np.log2(um_new / um_old)))
     rungs = sorted({v.factor for v in levels_a if last <= v.factor < coarse_a.factor}, reverse=True)
-    rungs = [f for f in rungs if f == last or f in (last * 2, last * 8)] or [levels_a[0].factor]
+    rungs = [f for f in rungs if f in (last, last * 2, last * 8)] or [levels_a[0].factor]
     rng = np.random.default_rng(wanted.seed)
     for factor in rungs:
         final = factor == rungs[-1]
         level_a = next(v for v in levels_a if v.factor == factor)
         level_b = min(levels_b, key=lambda v: abs(np.log(v.factor * um_new / (factor * um_old))))
-        edge = wanted.block if final else max(16, wanted.block // 2)
-        edge = min(edge, max(16, min(level_a.shape) // 3 // 2 * 2))
+        edge = min(wanted.block, max(16, min(level_a.shape) // 3 // 2 * 2))
         size = (edge,) * 3
-        origins, slab = place_blocks(level_a, coarse_a, coarse_b, m, size,
-                                     wanted.per_slab if final else max(4, wanted.per_slab // 3), wanted.slabs, rng,
-                                     0.999 if final else 0.98)
-        found = measure(level_a, level_b, m, origins, size, 24 if not final else 16, 3 if final else 1,
-                        2, wanted)
+        origins, slab = place_blocks(level_a, coarse_a, coarse_b, m, size, wanted.per_slab if final else 4,
+                                     wanted.slabs, rng, 0.999 if final else 0.98)
+        found = measure(level_a, level_b, m, origins, size, edge // 4, 3 if final else 1, 2, wanted)
         good = [f for f in found if f["why"] is None]
         if not final:
             if len(good) < 12:
                 note(step=f"level x{factor:g}", blocks=len(found), usable=len(good), skipped=True)
                 continue
             p, q = np.array([f["centre"] for f in good]), np.array([f["there"] for f in good])
-            m, kept = fit_robust(p, q, 1.5 * level_b.factor)
+            m, kept = fit_robust(p, q, 3 * level_b.factor)
             error = np.linalg.norm(apply(m, p) - q, axis=1)
             note(step=f"level x{factor:g}", blocks=len(found), usable=len(good), agree=int(kept.sum()),
                  median=round(float(np.median(error)), 2), ncc=round(float(np.median([f["ncc"] for f in good])), 3))
 
     for f, s in zip(found, slab):
-        f["slab"], f["held_out"], f["used"] = int(s), bool(s % wanted.keep_out == wanted.keep_out // 2), False
-    into = [f for f in found if f["why"] is None and not f["held_out"]]
-    m, kept = fit_robust([f["centre"] for f in into], [f["there"] for f in into], 1.0 * max(1.0, level_b.factor))
-    for f, k in zip(into, kept):
-        f["used"] = bool(k)
-    for f in found:
-        if "there" in f:
-            f["error"] = float(np.linalg.norm(apply(m, f["centre"]) - f["there"]))
-    held = [f for f in found if f["held_out"] and f["why"] is None]
-    held_out, fitted = spread_of([f["error"] for f in held]), spread_of([f["error"] for f in into])
-    fitted["used"] = int(kept.sum())
-    held_out["asked"] = sum(f["held_out"] for f in found)
-    held_out["layers"] = len({f["slab"] for f in held})
-    reasons = []
-    if held_out["blocks"] < wanted.least_held_out:
-        reasons.append(f"only {held_out['blocks']} held-out blocks could be measured")
-    elif held_out["median"] > wanted.median_limit:
-        reasons.append(f"held-out median {held_out['median']} over {wanted.median_limit}")
-    if held_out["blocks"] and held_out["p90"] > wanted.p90_limit:
-        reasons.append(f"held-out 90th percentile {held_out['p90']} over {wanted.p90_limit}")
-    if held_out["blocks"] < 0.5 * held_out["asked"]:
-        reasons.append("more than half of the held-out blocks could not be measured")
-    note(step="full resolution", blocks=len(found), usable=len(into) + len(held), used=int(kept.sum()),
-         held_out=held_out["blocks"], median=held_out["median"], p90=held_out["p90"],
-         ncc=round(float(np.median([f["ncc"] for f in found if "ncc" in f] or [0])), 3))
-    return Result(m, found, held_out, fitted, not reasons, reasons, history, asdict(wanted))
+        f["slab"], f["held_out"] = int(s), bool(s % wanted.keep_out == wanted.keep_out // 2)
+    held = [f for f in good if f["held_out"]]
+    into = [f for f in good if not f["held_out"]]
+    if len(into) < 20 or len(held) < 5:
+        raise ValueError(f"only {len(good)} of {len(found)} blocks could be matched at full resolution")
+    p, q = np.array([f["centre"] for f in into]), np.array([f["there"] for f in into])
+    wolves = lone_wolves(p, q - apply(least_absolute(p, q), p), limit=3.0)
+    m = least_absolute(p[~wolves], q[~wolves])
+    axis = (np.array(levels_a[0].shape[1:]) - 1) / 2
+    fine, how = fit_fine(p, q, [f["slab"] for f in into], m, axis)
+    centres, places = np.array([f["centre"] for f in good]), np.array([f["there"] for f in good])
+    for f, e, g in zip(good, np.linalg.norm(apply(m, centres) - places, axis=1),
+                       np.linalg.norm(fine.there(centres) - places, axis=1)):
+        f["error"], f["fine_error"] = float(e), float(g)
+    asked = sum(f["held_out"] for f in found)
+    single = verdict([f["error"] for f in held], asked, wanted) | {"fitted": spread_of([f["error"] for f in into])}
+    bent = verdict([f["fine_error"] for f in held], asked, wanted) | \
+        {"fitted": spread_of([f["fine_error"] for f in into])} | how
+    note(step="full resolution", blocks=len(found), usable=len(good), odd=int(wolves.sum()), held_out=len(held),
+         matrix=[single["held_out"]["median"], single["held_out"]["p90"]],
+         fine=[bent["held_out"]["median"], bent["held_out"]["p90"]], helix=how["helix"],
+         ncc=round(float(np.median([f["ncc"] for f in good])), 3))
+    return Result(m, single, fine, bent, found, history, asdict(wanted))

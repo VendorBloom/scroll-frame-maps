@@ -5,7 +5,7 @@ import os
 import re
 
 text = os.environ.get("ASKED") or open("runs/request.txt").read()
-blocks, jobs, look = "12", [], False
+blocks, jobs, look = "60", [], False
 for line in text.splitlines():
     for word in line.split("#")[0].split():
         if word.startswith("blocks="):

@@ -21,7 +21,7 @@ def pick(meta, scroll, old=None, new=None):
                 [v for v in have if v < new]
         old = max(older, key=lambda v: (catalogue.segment_count(sample, v), v))
     a, b = have[old], have[new]
-    return {"scroll": scroll, "old": old, "new": new, "old_url": a["url"], "new_url": b["small_url"],
+    return {"scroll": scroll, "old": old, "new": new, "old_url": a["small_url"], "new_url": b["small_url"],
             "old_name": a["url"].rstrip("/").split("/")[-1], "new_name": b["url"].rstrip("/").split("/")[-1],
             "um_old": a["um"], "um_new": b["um"]}
 
@@ -36,7 +36,7 @@ def run_find(args):
     a, b = open_levels(pair["old_url"]), open_levels(pair["new_url"])
     pair["old_shape"], pair["new_shape"] = list(a[0].shape), list(b[0].shape)
     result = find(a, b, pair["um_old"], pair["um_new"],
-                  Settings(per_slab=args.blocks, seed=args.seed, threads=args.threads),
+                  Settings(slabs=args.layers, per_slab=args.blocks, seed=args.seed, threads=args.threads),
                   say=lambda text: print(text, flush=True))
     read = sum(v.files.bytes for v in (a[0], b[0])) / 1e6
     folder = os.path.join(args.out, args.scroll)
@@ -68,16 +68,26 @@ def run_pairs(args):
 
 
 def run_carry(args):
-    matrix, start, end = catalogue.read_matrix(args.map, args.old, args.new)
+    through = surfaces.load_map(args.map, args.old, args.new)
     if args.back:
-        from .register import inverse  # the order of the axes does not matter for an inverse
-
-        matrix, start, end = inverse(matrix), end, start
+        through = through.turned()
     if os.path.isdir(args.source):
-        done = surfaces.carry_surface(matrix, args.source, args.target, volume=end, origin=start)
+        done = surfaces.carry_surface(through, args.source, args.target)
     else:
-        done = {"points": surfaces.carry_points(matrix, args.source, args.target, args.order)}
-    print(json.dumps(done))
+        done = {"points": surfaces.carry_points(through, args.source, args.target, args.order)}
+    print(json.dumps(done | {"from": through.start, "to": through.end, "fine": through.fine is not None}))
+    return 0
+
+
+def run_table(args):
+    print(report.table(args.folder), end="")
+    return 0
+
+
+def run_picture(args):
+    from . import picture
+
+    picture.make(args.folder, args.show, args.target, args.catalogue, args.plane)
     return 0
 
 
@@ -96,13 +106,14 @@ def main(argv=None):
     c.add_argument("--old", help="volume id (default: the older volume most surfaces lie on)")
     c.add_argument("--new", help="volume id (default: the newest)")
     c.add_argument("--out", default="out")
-    c.add_argument("--blocks", type=int, default=12, help="blocks per layer, 25 layers (default 12)")
+    c.add_argument("--layers", type=int, default=Settings.slabs)
+    c.add_argument("--blocks", type=int, default=Settings.per_slab, help="blocks per layer")
     c.add_argument("--seed", type=int, default=1)
     c.add_argument("--threads", type=int, default=os.cpu_count() or 4)
     c.set_defaults(run=run_find)
 
     c = commands.add_parser("carry", help="carry a tifxyz folder, or a file of points, through a map")
-    c.add_argument("map", help="volume_transforms.json or a transform file")
+    c.add_argument("map", help="fine_map.json, volume_transforms.json or a transform file")
     c.add_argument("source")
     c.add_argument("target")
     c.add_argument("--old", help="from this volume id, if the map file holds several")
@@ -110,6 +121,17 @@ def main(argv=None):
     c.add_argument("--back", action="store_true", help="use the map the other way round")
     c.add_argument("--order", default="xyz", choices=["xyz", "zyx"], help="columns of a points table")
     c.set_defaults(run=run_carry)
+
+    c = commands.add_parser("table", help="the result table of all reports under a folder")
+    c.add_argument("folder")
+    c.set_defaults(run=run_table)
+
+    c = commands.add_parser("picture", help="the proof picture from the reports under a folder (needs matplotlib)")
+    c.add_argument("folder")
+    c.add_argument("target")
+    c.add_argument("--show", nargs="+", required=True, help="scrolls whose windows are drawn")
+    c.add_argument("--plane", default="xy", choices=["xy", "xz"])
+    c.set_defaults(run=run_picture)
 
     args = parser.parse_args(argv)
     return args.run(args)

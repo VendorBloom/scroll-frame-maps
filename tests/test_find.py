@@ -1,8 +1,11 @@
 """The method must find a map it has not been told, and must refuse when there is none."""
 
+import json
+
 import numpy as np
 import pytest
 
+from framemaps.bend import FineMap, fit_fine, least_absolute
 from framemaps.register import Settings, apply, find, inverse, last_step, likeness, shift_between, swap_axes
 from phantom import about_centres, pair, rotation, write_new, write_old
 
@@ -31,9 +34,11 @@ def test_known_map_is_found(name, tmp_path):
     a, b = pair(truth, SHAPE, shape_b, seed=5)
     old, new = write_old(tmp_path / "old.zarr", a), write_new(tmp_path / "new.zarr", b)
     result = find(old, new, wanted=Settings(**SMALL))
-    assert result.passed, result.reasons
+    assert result.matrix_facts["passed"] and result.fine_facts["passed"], result.matrix_facts
     error = worst_error(result.matrix, truth, SHAPE)
-    print(f"{name}: worst corner {error:.3f} voxel, held-out median {result.held_out['median']}")
+    print(f"{name}: worst corner {error:.3f} voxel, held-out median {result.matrix_facts['held_out']['median']}, "
+          f"fine {result.fine_facts['held_out']['median']}")
+    assert result.fine.helix is None
     assert error < 0.15
     # What the held-out blocks say must be the truth as well: the reported error is not flattering.
     held = [f for f in result.blocks if f["held_out"] and f["why"] is None]
@@ -49,7 +54,7 @@ def test_different_voxel_sizes(tmp_path):
     a, b = pair(truth, SHAPE, (180, 104, 104), seed=8)
     old, new = write_old(tmp_path / "old.zarr", a), write_new(tmp_path / "new.zarr", b)
     result = find(old, new, um_old=7.5, um_new=10.0, wanted=Settings(**SMALL | dict(block=32)))
-    assert result.passed, result.reasons
+    assert result.matrix_facts["passed"], result.matrix_facts
     assert worst_error(result.matrix, truth, SHAPE) < 0.2
 
 
@@ -66,18 +71,59 @@ def test_two_unrelated_volumes_are_refused(tmp_path):
         assert not result.passed
 
 
-def test_a_bend_that_no_affine_map_can_follow_is_refused(tmp_path):
+def bent_pair(tmp_path, size, period):
     truth = about_centres(np.eye(3), SHAPE, SHAPE, (1, 0, 0))
-    a, b = pair(truth, SHAPE, SHAPE, seed=21,
-                bend=lambda p: np.array([4.0 * np.sin(p[0] / 224 * 4 * np.pi), 0, 0]))
+
+    def bend(p):
+        return np.array([size * np.sin(p[0] / period * 2 * np.pi), 0, 0])
+
+    a, b = pair(truth, SHAPE, SHAPE, seed=21, bend=bend)
+    return write_old(tmp_path / "old.zarr", a), write_new(tmp_path / "new.zarr", b), truth, bend
+
+
+def test_a_smooth_bend_is_followed_by_the_fine_map_only(tmp_path):
+    old, new, truth, bend = bent_pair(tmp_path, 3.0, 260)
+    result = find(old, new, wanted=Settings(**SMALL))
+    held = [f for f in result.blocks if f["held_out"] and f["why"] is None]
+    p = np.array([f["centre"] for f in held])
+    want = apply(truth, p) + np.array([bend(v) for v in p])
+    error = np.linalg.norm(result.fine.there(p) - want, axis=1)
+    print("matrix", result.matrix_facts["held_out"], "fine", result.fine_facts["held_out"], "true", np.median(error))
+    assert not result.matrix_facts["passed"] and result.fine_facts["passed"]
+    assert np.median(error) < 0.15
+    assert np.abs(result.fine.back(result.fine.there(p)) - p).max() < 1e-6
+
+
+def test_a_bend_that_no_map_can_follow_is_refused(tmp_path):
+    old, new, _, _ = bent_pair(tmp_path, 4.0, 30)
     try:
-        result = find(write_old(tmp_path / "old.zarr", a), write_new(tmp_path / "new.zarr", b),
-                      wanted=Settings(**SMALL))
+        result = find(old, new, wanted=Settings(**SMALL))
     except ValueError as refusal:
         print("refused:", refusal)
     else:
-        print(result.held_out)
+        print(result.matrix_facts["held_out"], result.fine_facts["held_out"])
         assert not result.passed
+
+
+def test_the_helix_of_a_wrong_pitch_is_found_and_written_down():
+    """Matches as they come from a volume whose slices sit too high or low by their place on the screw line."""
+    rng = np.random.default_rng(4)
+    p = np.column_stack([rng.uniform(0, 20000, 2000), rng.uniform(1500, 6500, 2000), rng.uniform(1500, 6500, 2000)])
+    axis = [4000.0, 4100.0]
+    m = np.array([[1.0033, 0, 0, 12], [0, 1, 0.0001, 3], [0, -0.0001, 1, -2]])
+    turn = np.mod(np.arctan2(p[:, 1] - axis[0], p[:, 2] - axis[1]) / (2 * np.pi) - p[:, 0] / 1050.0 - 0.3, 1)
+    height = 2.5 * (turn - 0.5)
+    slow = 0.4 * np.sin(p[:, 0] / 9000)
+    q = apply(m, p) + np.column_stack([height + slow, slow, 0 * slow]) + rng.normal(0, 0.05, p.shape)
+    layer = (p[:, 0] / 500).astype(int)
+    out = layer % 5 == 2
+    fine, facts = fit_fine(p[~out], q[~out], layer[~out], least_absolute(p[~out], q[~out]), axis)
+    error = np.linalg.norm(fine.there(p[out]) - q[out], axis=1)
+    print(facts, np.percentile(error, [50, 90]))
+    assert abs(facts["helix"]["pitch_voxels"] - 1050) < 1
+    assert np.median(error) < 0.12 and np.percentile(error, 90) < 0.25
+    again = FineMap.read(json.loads(json.dumps(fine.record("1", "2"))))
+    assert np.abs(again.there(p) - fine.there(p)).max() < 1e-4
 
 
 def test_shift_of_a_block_to_a_hundredth():

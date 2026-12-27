@@ -9,14 +9,46 @@ import shutil
 
 import numpy as np
 
-
-def move(matrix, xyz):
-    """Points (..., 3) in x, y, z order through a 3x4 map in the same order."""
-    matrix = np.asarray(matrix, float)
-    return np.asarray(xyz, float) @ matrix[:, :3].T + matrix[:, 3]
+from .bend import FineMap
 
 
-def carry_surface(matrix, source, target, volume=None, origin=None):
+class Map:
+    """A map read from a file, for points in (x, y, z) order. Call it with an array (..., 3)."""
+
+    def __init__(self, matrix, start=None, end=None, fine=None, back=False):
+        self.matrix, self.start, self.end, self.fine, self.back = np.asarray(matrix, float)[:3], start, end, fine, back
+
+    def __call__(self, xyz):
+        xyz = np.asarray(xyz, float)
+        if self.fine is None:
+            return xyz @ self.matrix[:, :3].T + self.matrix[:, 3]
+        way = self.fine.back if self.back else self.fine.there
+        return way(xyz[..., ::-1].reshape(-1, 3))[..., ::-1].reshape(xyz.shape)
+
+    def turned(self):
+        linear = np.linalg.inv(self.matrix[:, :3])
+        return Map(np.hstack([linear, -linear @ self.matrix[:, 3:]]), self.end, self.start, self.fine, not self.back)
+
+
+def load_map(path, old=None, new=None):
+    """A map from any file this package or the catalogue writes: fine_map.json, volume_transforms.json, or a
+    transform file. `old` and `new` are the volume ids to go from and to, where the file leaves a choice."""
+    with open(path) as f:
+        data = json.load(f)
+    if isinstance(data, dict) and data.get("form") == "framemaps-fine/1":
+        found = Map(data["matrix"], data["from_volume_id"], data["to_volume_id"], FineMap.read(data))
+        return found.turned() if old == found.end or new == found.start else found
+    if isinstance(data, dict) and "transformation_matrix" in data:
+        return Map(data["transformation_matrix"], None, data.get("fixed_volume"))
+    groups = data.get("volume_transforms") if isinstance(data, dict) else data
+    for group in groups:
+        for item in group["transforms"]:
+            if old in (None, group["from_volume_id"]) and new in (None, item["to_volume_id"]):
+                return Map(item["matrix"], group["from_volume_id"], item["to_volume_id"])
+    raise ValueError(f"{path} holds no map from {old or 'any volume'} to {new or 'any volume'}")
+
+
+def carry_surface(through, source, target):
     """Write the tifxyz surface in folder `source` to folder `target`, in the coordinates the map leads to.
 
     Empty cells (-1, -1, -1) stay empty. Other files of the folder (mask, winding numbers, ...) belong to the
@@ -38,7 +70,7 @@ def carry_surface(matrix, source, target, volume=None, origin=None):
         if m.shape == used.shape:
             counted &= m != 0
     out = np.full(xyz.shape, -1.0, np.float32)
-    out[used] = move(matrix, xyz[used])
+    out[used] = through(xyz[used])
     shutil.copytree(source, target)
     for n, name in enumerate("xyz"):
         tifffile.imwrite(os.path.join(target, f"{name}.tif"), out[..., n])
@@ -48,21 +80,22 @@ def carry_surface(matrix, source, target, volume=None, origin=None):
         with open(path) as f:
             meta = json.load(f)
     box = [out[counted].min(0).tolist(), out[counted].max(0).tolist()] if counted.any() else [[-1.0] * 3] * 2
-    det = float(np.linalg.det(np.asarray(matrix, float)[:, :3]))
+    det = float(np.linalg.det(through.matrix[:, :3]))
     length = abs(det) ** (1 / 3)
     if "scale" in meta and abs(length - 1) > 0.02:
         meta["scale"] = [v / length for v in meta["scale"]]
-    meta["frame_map"] = {"matrix_xyz": np.asarray(matrix, float).tolist(), "from_volume": origin, "to_volume": volume,
-                         "source_uuid": meta.get("uuid"), "mirrored": det < 0}
+    meta["frame_map"] = {"matrix_xyz": through.matrix.tolist(), "fine": through.fine is not None,
+                         "from_volume": through.start, "to_volume": through.end, "source_uuid": meta.get("uuid"),
+                         "mirrored": det < 0}
     meta["bbox"], meta["uuid"] = box, os.path.basename(os.path.normpath(target))
-    if volume:
-        meta["target_volume"] = volume
+    if through.end:
+        meta["target_volume"] = through.end
     with open(path, "w") as f:
         json.dump(meta, f, indent=2)
     return {"cells": int(used.sum()), "bbox": box, "mirrored": det < 0}
 
 
-def carry_points(matrix, source, target, order="xyz"):
+def carry_points(through, source, target, order="xyz"):
     """Carry the points of a file across. Known forms:
 
     * .csv or .txt: the first three columns are the point, in `order`; a first line of names is kept
@@ -72,7 +105,7 @@ def carry_points(matrix, source, target, order="xyz"):
     back = ["xyz".index(c) for c in order]
 
     def one(p):
-        return [float(v) for v in move(matrix, [float(p[i]) for i in pick])[back]]
+        return [float(v) for v in through([[float(p[i]) for i in pick]])[0][back]]
 
     count = 0
     if os.fspath(source).endswith(".json"):
@@ -80,13 +113,13 @@ def carry_points(matrix, source, target, order="xyz"):
             data = json.load(f)
         if "control_points" in data:
             for p in data["control_points"]:
-                p["x"], p["y"], p["z"] = (float(v) for v in move(matrix, [p["x"], p["y"], p["z"]]))
+                p["x"], p["y"], p["z"] = (float(v) for v in through([[p["x"], p["y"], p["z"]]])[0])
                 count += 1
         elif "collections" in data:
             for group in data["collections"].values():
                 points = group.get("points") or {}
                 for p in points.values() if isinstance(points, dict) else points:
-                    p["p"] = [float(v) for v in move(matrix, p["p"])]
+                    p["p"] = [float(v) for v in through([p["p"]])[0]]
                     count += 1
         else:
             raise ValueError("the json file has neither control_points nor collections")

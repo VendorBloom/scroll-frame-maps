@@ -89,15 +89,22 @@ def pairs(meta, day="20261223"):
     return out
 
 
-def entries(old, new, m):
-    """Both directions of a map (3x4, z y x order, old to new) as `volume_transforms` of the catalogue has them."""
-    there, back = swap_axes(m), swap_axes(inverse(m))
-    return [
-        {"from_volume_id": old, "transforms": [
-            {"to_volume_id": new, "matrix": there.tolist(), "derivation_path": f"{old}-{new}"}]},
-        {"from_volume_id": new, "transforms": [
-            {"to_volume_id": old, "matrix": back.tolist(), "derivation_path": f"{old}-{new}\u207b\u00b9"}]},
-    ]
+def entries(old, new, m, created=None):
+    """Both directions of a map (3x4, z y x order, old to new) in the form of the catalogue's `volume_transforms`.
+
+    There the measured direction is new to old, and old to new is its inverse; `steps` says so."""
+    from datetime import datetime, timezone
+
+    created = created or datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    def one(start, end, matrix, turned):
+        step = {"from_volume_id": new, "to_volume_id": old, "revision": 1, "inverted": turned}
+        return {"from_volume_id": start, "transforms": [
+            {"to_volume_id": end, "revision": 1, "created": created, "steps": [step],
+             "matrix": swap_axes(matrix).tolist(),
+             "derivation_path": f"{start}-{end}" + ("\u207b\u00b9" if turned else "")}]}
+
+    return [one(old, new, m, True), one(new, old, inverse(m), False)]
 
 
 def transform_file(fixed, m, moving_points, fixed_points, fit):
@@ -108,18 +115,3 @@ def transform_file(fixed, m, moving_points, fixed_points, fit):
 
     return {"schema_version": "1.1.0", "fixed_volume": fixed, "transformation_matrix": swap_axes(m).tolist(),
             "fixed_landmarks": flip(fixed_points), "moving_landmarks": flip(moving_points), "fit": fit}
-
-
-def read_matrix(path, old=None, new=None):
-    """A 3x4 map in x, y, z order from any of the forms above, as (matrix, from id, to id)."""
-    with open(path) as f:
-        data = json.load(f)
-    if isinstance(data, dict) and "transformation_matrix" in data:
-        return np.array(data["transformation_matrix"], float)[:3], None, data.get("fixed_volume")
-    groups = data.get("volume_transforms") if isinstance(data, dict) else data
-    found = [(np.array(t["matrix"], float)[:3], g["from_volume_id"], t["to_volume_id"])
-             for g in groups for t in g["transforms"]
-             if old in (None, g["from_volume_id"]) and new in (None, t["to_volume_id"])]
-    if not found:
-        raise ValueError(f"{path} holds no map from {old} to {new}")
-    return found[0]

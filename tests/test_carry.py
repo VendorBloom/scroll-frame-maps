@@ -6,9 +6,15 @@ import numpy as np
 import tifffile
 
 from framemaps import catalogue, cli, report
-from framemaps.register import Settings, apply, find, inverse, swap_axes
-from framemaps.surfaces import move
+from framemaps.register import Settings, apply, find, swap_axes
+from framemaps.surfaces import load_map
 from phantom import about_centres, pair, rotation, write_new, write_old
+
+
+
+def move(m, p):
+    return np.asarray(p, float) @ m[:, :3].T + m[:, 3]
+
 
 MAP = np.array([[1.0, 0.01, 0, 5], [-0.01, 1.0, 0, -3], [0, 0.002, 1.0065, 40]])
 
@@ -79,13 +85,25 @@ def test_the_whole_command_against_a_published_map(tmp_path):
                  old_name="old.zarr", new_name="new.zarr")
     result = find(*urls, 9.362, 9.362, Settings(coarse_side=70, block=32, slabs=15, per_slab=14))
     got = report.write(result, facts, tmp_path / "out", published=swap_axes(theirs))
-    assert got["passed"] and abs(got["published_map"]["apart"]["median"] - 0.5) < 0.1
-    assert got["without_map"]["median"] > 2 > got["held_out"]["median"]
-    m, start, end = catalogue.read_matrix(tmp_path / "out" / "volume_transforms.json", old="1")
-    assert (start, end) == ("1", "2") and np.allclose(swap_axes(m), result.matrix)
-    back = catalogue.read_matrix(tmp_path / "out" / "volume_transforms.json", old="2")[0]
-    p = np.array([[10.0, 20, 30]])
-    assert np.allclose(move(back, move(m, p)), p)
-    single = catalogue.read_matrix(tmp_path / "out" / "2-to-1.json")[0]
-    assert np.allclose(single, back) and np.allclose(swap_axes(single), inverse(result.matrix))
-    assert np.allclose(apply(result.matrix, p[:, ::-1])[:, ::-1], move(m, p))
+    assert got["matrix"]["passed"] and abs(got["published_map"]["apart"]["median"] - 0.5) < 0.1
+    assert got["without_map"]["median"] > 2 > got["matrix"]["held_out"]["median"]
+    p = np.array([[60.0, 70, 110], [50, 40, 30]])
+    want = apply(truth, p[:, ::-1])[:, ::-1]
+    for name in ("volume_transforms.json", "fine_map.json", "1-to-2.json"):
+        there = load_map(tmp_path / "out" / name, old=None if name.startswith("1") else "1")
+        assert there.end in ("2", "new.zarr") and np.abs(there(p) - want).max() < 0.2, name
+        assert np.abs(there.turned()(there(p)) - p).max() < 1e-6
+        if not name.startswith("1"):
+            back = load_map(tmp_path / "out" / name, old="2")
+            assert (back.start, back.end) == ("2", "1") and np.abs(back(there(p)) - p).max() < 1e-6
+    entry = json.loads((tmp_path / "out" / "volume_transforms.json").read_text())
+    assert [g["from_volume_id"] for g in entry] == ["1", "2"]
+    assert set(entry[0]["transforms"][0]) == {"to_volume_id", "revision", "created", "steps", "matrix", "derivation_path"}
+    assert entry[0]["transforms"][0]["derivation_path"] == "1-2\u207b\u00b9"
+    assert "|S|1|2|" in report.table(tmp_path)
+    # The fine map carries a surface as well.
+    xyz = surface(tmp_path / "s1")
+    cli.main(["carry", str(tmp_path / "out" / "fine_map.json"), str(tmp_path / "s1"), str(tmp_path / "s2")])
+    got = np.stack([tifffile.imread(tmp_path / "s2" / f"{n}.tif") for n in "xyz"], -1)
+    used = ~(xyz == -1).all(-1)
+    assert np.abs(got[used] - load_map(tmp_path / "out" / "fine_map.json")(xyz[used])).max() < 1e-3
