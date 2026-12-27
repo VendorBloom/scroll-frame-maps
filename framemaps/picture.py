@@ -13,7 +13,7 @@ from scipy import ndimage
 
 from . import catalogue
 from .bend import FineMap
-from .report import reports_in
+from .report import reports_in, same_size
 from .stores import open_levels
 from .surfaces import load_map
 from .trial import fetch, published_surfaces
@@ -163,7 +163,7 @@ def draw(cuts, reports, target):
 def make(root, shown, target, source=None):
     """The picture for all reports under `root`; `shown` names the scrolls whose windows are drawn."""
     meta = catalogue.load(source)
-    found = [(folder, q) for folder, q in reports_in(root) if q["passed"]]
+    found = [(folder, q) for folder, q in reports_in(root) if q["passed"] and same_size(q["pair"])]
     cuts = [windows(folder, q["pair"], meta) for folder, q in found if q["pair"]["scroll"] in shown]
     cuts.sort(key=lambda c: shown.index(c["scroll"]))
     draw(cuts, [q for _, q in found], target)
@@ -182,7 +182,7 @@ def helix(root, target, columns=5, bare=5):
     panels = []
     for folder, q in reports_in(root):
         path = os.path.join(folder, "fine_map.json")
-        if not q["fine_map"]["helix"] or not os.path.exists(path):
+        if not q["fine_map"]["helix"] or not same_size(q["pair"]) or not os.path.exists(path):
             continue
         with open(path) as f:
             fine = FineMap.read(json.load(f))

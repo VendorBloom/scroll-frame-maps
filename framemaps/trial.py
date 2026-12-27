@@ -19,7 +19,7 @@ from . import catalogue
 from .stores import Folder, Web, open_levels  # noqa: F401  Folder: for tests
 from .surfaces import load_map
 
-REACH, PATCH = 16, 7
+REACH, PATCH, FEW = 16, 7, 20
 
 
 def published_surfaces(sample, volume_id):
@@ -111,23 +111,27 @@ def trial(folder, meta, surfaces=4, count=60, seed=0):
     patches = np.concatenate([places_on(fetch(address), count, rng, step) for _, address in chosen])
 
     def one(p):
-        there = {name: way(p) for name, way in ways.items()}
         first = look(old, p)
-        if first is None:
+        seen = {name: look(new, way(p)) for name, way in ways.items()} if first is not None else {}
+        if first is None or seen["matrix"] is None or seen["fine map"] is None:
             return None
-        seen = {name: look(new, q) for name, q in there.items()}
-        if any(v is None for v in seen.values()):
-            return None
-        return {name: (alike(first, v), off_sheet(first, v)) for name, v in seen.items()}
+        # Without a map a place can fall outside the scroll: then there is nothing to compare there.
+        return {name: None if v is None else (alike(first, v), off_sheet(first, v)) for name, v in seen.items()}
 
     with ThreadPoolExecutor(4) as pool:
         found = [r for r in pool.map(one, patches) if r is not None]
+    if len(found) < FEW:
+        return None
     out = {"surfaces": [name for name, _ in chosen], "patches": len(found)}
     for name in ways:
-        same, off = np.array([r[name] for r in found]).T
-        out[name] = {"alike_median": round(float(np.median(same)), 3), "alike_over_0.8": round(float((same > 0.8).mean()), 3),
-                     "off_the_sheet_median": round(float(np.median(np.abs(off))), 3),
-                     "off_the_sheet_p90": round(float(np.percentile(np.abs(off), 90)), 3)}
+        inside = [r[name] for r in found if r[name] is not None]
+        out[name] = None
+        if len(inside) >= FEW:
+            same, off = np.array(inside).T
+            out[name] = {"patches": len(inside), "alike_median": round(float(np.median(same)), 3),
+                         "alike_over_0.8": round(float((same > 0.8).mean()), 3),
+                         "off_the_sheet_median": round(float(np.median(np.abs(off))), 3),
+                         "off_the_sheet_p90": round(float(np.percentile(np.abs(off), 90)), 3)}
     return out
 
 
@@ -143,14 +147,19 @@ def run(root, folders, source=None):
         print(folder, json.dumps(got), flush=True)
     text = ["# The maps tried on published surfaces", "", "CT read along the normal of a published surface, 8 voxels to "
             "either side, in the old volume and again in the new one. Alike: correlation of the two readings, median over "
-            "small patches. Off the sheet: how far along the normal the old reading is found again, in voxels.", "",
-            "|Scroll|Old volume|Patches|Alike: no map|matrix|fine map|Off the sheet: matrix|fine map|",
-            "|---|---|---|---|---|---|---|---|"]
+            "small patches. Off the sheet: how far along the normal the old reading is found again, in voxels. An empty "
+            "cell: the old coordinates point outside the scroll there.", "",
+            "|Scroll|Old volume|New volume|Patches|Alike: no map|matrix|fine map|Off the sheet: matrix|fine map|",
+            "|---|---|---|---|---|---|---|---|---|"]
+
+    def cell(way, key):
+        return f"{way[key]:.2f}" if way else ""
+
     for folder, q in rows:
         scroll, volumes = os.path.normpath(folder).split(os.sep)[-2:]
-        text.append(f"|{scroll}|{volumes.split('-')[0]}|{q['patches']}|"
-                    + "|".join(f"{q[k]['alike_median']:.2f}" for k in ("no map", "matrix", "fine map")) + "|"
-                    + "|".join(f"{q[k]['off_the_sheet_median']:.2f}" for k in ("matrix", "fine map")) + "|")
+        text.append(f"|{scroll}|{volumes.replace('-', '|')}|{q['patches']}|"
+                    + "|".join(cell(q[k], "alike_median") for k in ("no map", "matrix", "fine map")) + "|"
+                    + "|".join(cell(q[k], "off_the_sheet_median") for k in ("matrix", "fine map")) + "|")
     with open(os.path.join(root, "SURFACES.md"), "w") as f:
         f.write("\n".join(text) + "\n")
     return rows

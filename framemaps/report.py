@@ -152,6 +152,23 @@ def write(result, pair, folder, published=None):
     return facts
 
 
+def whole(folder):
+    """True if nearly every block that is not empty was found again, in every layer: the rule of the package, asked
+    once more of the list of blocks itself, so that no map goes out that knows only a part of its scroll."""
+    layers = {}
+    with open(os.path.join(folder, "blocks.csv")) as f:
+        for row in csv.DictReader(f):
+            if not row["refused"].startswith("empty"):
+                layers.setdefault(row["layer"], []).append(not row["refused"])
+    every = [found for layer in layers.values() for found in layer]
+    return sum(every) >= 0.95 * len(every) and all(sum(layer) >= 0.5 * len(layer) for layer in layers.values())
+
+
+def same_size(pair):
+    """True for two volumes with the same voxel size: only there do old coordinates mean something in the new volume."""
+    return abs(pair["um_old"] / pair["um_new"] - 1) < 0.01
+
+
 def reports_in(root):
     found = []
     for path in sorted(glob.glob(os.path.join(root, "**", "report.json"), recursive=True)):

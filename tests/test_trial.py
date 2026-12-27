@@ -34,6 +34,12 @@ def test_a_surface_is_found_again_through_the_map_only(tmp_path, monkeypatch):
     print(got)
     assert got["fine map"]["alike_median"] > 0.8 > 0.4 > got["no map"]["alike_median"]
     assert got["fine map"]["off_the_sheet_median"] < 0.3
+    assert report.whole(folder)
+    again = json.loads((folder / "report.json").read_text())
+    again["pair"]["um_old"] = 90.0  # as if the old voxels were ten times larger: old coordinates point far outside
+    (folder / "report.json").write_text(json.dumps(again))
+    far = trial.trial(folder, meta)
+    assert far["no map"] is None and far["fine map"] == got["fine map"]
     line = np.concatenate(picture.cut_line(grid.astype(float), 100.2))
     assert np.abs(np.hypot(*(line - 63.5).T) - 26).max() < 0.1
     json.dumps(got)
