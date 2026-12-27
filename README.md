@@ -41,7 +41,7 @@ No matrix can hold a screw: the best one stays 0.8 to 1.2 voxels off in nine of 
 |PHerc1447|20250521151220<br>20261223155235|39.9|40.4|0.86&nbsp;/&nbsp;1.40 **left out**|0.12&nbsp;/&nbsp;0.34 **A**|screw, -1.3 to +1.4|
 <!-- end of table -->
 
-Errors are in voxels of the new volume, median / 90th percentile over 458 to 480 held-out blocks per scroll.
+Errors: voxels of the new volume, median / 90th percentile over 458 to 480 held-out blocks.
 
 - **No map:** old coordinates used as they are. **Slices stretched:** the obvious guess, old slices spread evenly over the new slice count.
 - **One matrix:** the catalogue's own `volume_transforms` form, both directions. **Fine map:** matrix, smooth bend and screw.
@@ -74,7 +74,7 @@ Both volumes are laid over each other coarsely, trying flips and turns if need b
 - **Measured twice:** fine maps from two separate draws of blocks are 0.03 to 0.12 voxel apart (median, [checks/REPEAT.md](checks/REPEAT.md)).
 - **Published surfaces:** [maps/SURFACES.md](maps/SURFACES.md). CT read along the normals of surfaces from seven scrolls correlates 0.94 to 0.97 between old and new volume through the fine maps, at most 0.43 without a map.
 - **The project's own transforms:** [checks/README.md](checks/README.md). For PHerc0125 and PHerc0306B (volumes of 2 December) our matrix and the published one are 0.13 and 0.29 voxel apart (median). No single matrix fits PHerc0172: the published one leaves a median of 3.4 voxels, our best one 2.2.
-- **Made-up volumes:** shifts, stretch, tilt, turns, flips and a lost slice are found to 0.1 voxel, unrelated volumes are refused (`pytest tests`).
+- **Made-up volumes:** shifts, stretch, tilt, turns and flips are found to within 0.15 voxel, a lost slice exactly, unrelated volumes are refused (`pytest tests`).
 
 ## Limits
 
