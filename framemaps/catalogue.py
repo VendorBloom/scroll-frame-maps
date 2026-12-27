@@ -61,10 +61,15 @@ def volumes(sample):
     return out
 
 
+def volume_transforms(sample):
+    """The `volume_transforms` of a scroll as the catalogue lists them."""
+    return ((sample.get("sample") or {}).get("properties") or {}).get("volume_transforms") or []
+
+
 def transforms(sample):
     """Every published map of a scroll: (from, to) -> (3x4 matrix in x, y, z order, the entry itself)."""
     out = {}
-    for group in ((sample.get("sample") or {}).get("properties") or {}).get("volume_transforms") or []:
+    for group in volume_transforms(sample):
         for item in group.get("transforms") or []:
             if item.get("matrix"):
                 out[group["from_volume_id"], item["to_volume_id"]] = (np.array(item["matrix"], float)[:3], item)

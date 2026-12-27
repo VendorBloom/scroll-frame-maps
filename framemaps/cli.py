@@ -68,7 +68,10 @@ def run_pairs(args):
 
 
 def run_carry(args):
-    through = surfaces.load_map(args.map, args.old, args.new)
+    try:
+        through = surfaces.load_map(args.map, args.old, args.new)
+    except ValueError as problem:
+        sys.exit(f"framemaps: {problem}")
     if args.back:
         through = through.turned()
     if os.path.isdir(args.source):

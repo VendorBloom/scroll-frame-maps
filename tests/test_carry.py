@@ -3,6 +3,7 @@
 import json
 
 import numpy as np
+import pytest
 import tifffile
 
 from framemaps import catalogue, cli, report
@@ -52,6 +53,21 @@ def test_surface_there_and_back(tmp_path):
     assert cli.main(["carry", str(maps), str(tmp_path / "s2"), str(tmp_path / "s3"), "--old", "222"]) == 0
     home = np.stack([tifffile.imread(tmp_path / "s3" / f"{n}.tif") for n in "xyz"], -1)
     assert np.abs(home[used] - xyz[used]).max() < 2e-3
+
+
+def test_the_right_map_out_of_a_file_with_many(tmp_path):
+    other = MAP + 1
+    samples = {name: {"sample": {"properties": {"volume_transforms": catalogue.entries(a, b, swap_axes(m))}}}
+               for name, a, b, m in (("S", "111", "222", MAP), ("T", "333", "444", other))}
+    maps = tmp_path / "volume_transforms.json"
+    maps.write_text(json.dumps({"samples": samples}))
+    assert np.allclose(load_map(maps, old="333").matrix, other) and np.allclose(load_map(maps, new="222").matrix, MAP)
+    assert np.allclose(load_map(maps, "222", "111")(move(MAP, [[7.0, 8, 9]])), [[7, 8, 9]])
+    for wrong in ((None, None), ("111", "444"), ("555", None)):  # rather no map than one of another scroll
+        with pytest.raises(ValueError):
+            load_map(maps, *wrong)
+    with pytest.raises(SystemExit):
+        cli.main(["carry", str(maps), "a", "b"])
 
 
 def test_points_in_every_form(tmp_path):

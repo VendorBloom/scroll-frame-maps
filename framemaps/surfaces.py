@@ -10,6 +10,7 @@ import shutil
 import numpy as np
 
 from .bend import FineMap
+from .catalogue import volume_transforms
 
 
 class Map:
@@ -40,12 +41,19 @@ def load_map(path, old=None, new=None):
         return found.turned() if old == found.end or new == found.start else found
     if isinstance(data, dict) and "transformation_matrix" in data:
         return Map(data["transformation_matrix"], None, data.get("fixed_volume"))
-    groups = data.get("volume_transforms") if isinstance(data, dict) else data
-    for group in groups:
-        for item in group["transforms"]:
-            if old in (None, group["from_volume_id"]) and new in (None, item["to_volume_id"]):
-                return Map(item["matrix"], group["from_volume_id"], item["to_volume_id"])
-    raise ValueError(f"{path} holds no map from {old or 'any volume'} to {new or 'any volume'}")
+    if isinstance(data, dict) and "samples" in data:  # the whole catalogue, or a file with its form
+        groups = [group for sample in data["samples"].values() for group in volume_transforms(sample)]
+    else:
+        groups = data.get("volume_transforms") or [] if isinstance(data, dict) else data
+    found = {(group["from_volume_id"], item["to_volume_id"]): item["matrix"] for group in groups
+             for item in group["transforms"] if item.get("matrix")
+             and old in (None, group["from_volume_id"]) and new in (None, item["to_volume_id"])}
+    if len(found) != 1:
+        raise ValueError(f"{path} holds {len(found) or 'no'} map{'s' * (len(found) > 1)} from {old or 'any volume'} to "
+                         f"{new or 'any volume'}" + "; say which volumes: " * (len(found) > 1)
+                         + ", ".join(f"{a} to {b}" for a, b in list(found)[:6]))
+    (start, end), matrix = found.popitem()
+    return Map(matrix, start, end)
 
 
 def carry_surface(through, source, target):
