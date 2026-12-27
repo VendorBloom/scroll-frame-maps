@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scroll-frame-maps"
+version = "0.1.0"
+description = "Carry surfaces and points from an old scroll volume to a new reconstruction of the same scroll"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = ["numpy", "scipy", "requests", "numcodecs", "tifffile", "imagecodecs", "vc-delta3d"]
+
+[project.optional-dependencies]
+test = ["pytest", "vc-delta3d[zarr]"]
+picture = ["matplotlib"]
+
+[project.scripts]
+framemaps = "framemaps.cli:main"
+
+[tool.setuptools]
+packages = ["framemaps"]
