@@ -1,0 +1,96 @@
+name: measure
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: "SCROLL or SCROLL:OLD:NEW, separated by spaces; blocks=N for more blocks; pairs for the list"
+        required: true
+  push:
+    branches: [main]
+    paths: ["runs/request.txt"]
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      blocks: ${{ steps.plan.outputs.blocks }}
+      look: ${{ steps.plan.outputs.look }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          ASKED: ${{ inputs.jobs }}
+        run: python3 tools/plan.py
+
+  look:
+    needs: plan
+    if: needs.plan.outputs.look == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -q .
+      - run: |
+          mkdir -p out/catalogue
+          python -m framemaps pairs --dump out/catalogue/catalogue.json | tee out/catalogue/pairs.txt
+          { echo '```'; cat out/catalogue/pairs.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: {name: out-catalogue, path: out}
+
+  measure:
+    needs: plan
+    if: needs.plan.outputs.jobs != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -q .
+      - env:
+          JOB: ${{ matrix.job }}
+          BLOCKS: ${{ needs.plan.outputs.blocks }}
+        run: |
+          IFS=: read -r scroll old new <<< "$JOB"
+          set +e
+          python -m framemaps find "$scroll" ${old:+--old "$old"} ${new:+--new "$new"} --blocks "$BLOCKS" --out "out/${old:-any}-${new:-any}" 2>&1 | tee log.txt
+          code=${PIPESTATUS[0]}
+          set -e
+          mkdir -p "out/${old:-any}-${new:-any}/$scroll"
+          cp log.txt "out/${old:-any}-${new:-any}/$scroll/log.txt"
+          cat out/*/*/summary.md >> "$GITHUB_STEP_SUMMARY" || { echo '```'; tail -30 log.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "name=out-${JOB//:/-}" >> "$GITHUB_ENV"
+          test "$code" -eq 0 || test "$code" -eq 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "${{ env.name }}", path: out}
+
+  collect:
+    needs: [plan, look, measure]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: got, pattern: out-*, merge-multiple: true}
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin results && git checkout -B results origin/results || { git checkout --orphan results && git rm -rfq . ; }
+          mkdir -p "run-$GITHUB_RUN_NUMBER"
+          cp -r got/. "run-$GITHUB_RUN_NUMBER/"
+          rm -rf got
+          git add -A "run-$GITHUB_RUN_NUMBER"
+          git commit -qm "Results of run $GITHUB_RUN_NUMBER"
+          git push origin results
