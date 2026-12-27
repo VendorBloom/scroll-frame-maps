@@ -1,0 +1,27 @@
+{
+ "surfaces": [
+  "20250510172639",
+  "20250919124917",
+  "20250919131352",
+  "20250919140325"
+ ],
+ "patches": 222,
+ "no map": {
+  "alike_median": 0.323,
+  "alike_over_0.8": 0.036,
+  "off_the_sheet_median": 1.417,
+  "off_the_sheet_p90": 6.594
+ },
+ "matrix": {
+  "alike_median": 0.954,
+  "alike_over_0.8": 1.0,
+  "off_the_sheet_median": 0.107,
+  "off_the_sheet_p90": 0.226
+ },
+ "fine map": {
+  "alike_median": 0.961,
+  "alike_over_0.8": 1.0,
+  "off_the_sheet_median": 0.067,
+  "off_the_sheet_p90": 0.19
+ }
+}
