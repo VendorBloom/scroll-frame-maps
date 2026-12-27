@@ -1,0 +1,17 @@
+PHerc0814: 20260309142202-2.399um-0.2m-78keV-masked.zarr to 20261223201937-9.362um-1.2m-113keV-vctomo-pag1000-masked-fast-q1-c64-v0.3.2.vcd3d.zarr
+  step open, old [74568, 23891, 23891], new [19981, 5787, 5787], coarse [128.0, 32.0], seconds 1.3
+  step plain guess, likeness -1.0, seconds 4.1
+  step all turns and flips, best (1.0, 1.0, 210), likeness 0.963, next 0.955, seconds 32.8
+  step level x32, blocks 193, usable 190, agree 190, median 0.71, ncc 0.921, seconds 54.2
+  step level x8, blocks 240, usable 232, agree 232, median 0.8, ncc 0.945, seconds 84.2
+  step full resolution, blocks 2400, usable 2262, odd 0, held_out 454, matrix [0.735, 1.556], fine [0.199, 0.4095], terms ['rings'], ncc 0.932, seconds 648.7
+### PHerc0814 20260309142202 to 20261223201937
+- one matrix: **NO GRADE**, 454 of 458 held-out blocks: median **0.735**, p90 **1.556**, max 4.091, over 1 voxel 142; outer windings 0.95 / 2.1305; fitted blocks 0.723 / 1.5854; held-out median 0.735 and 90th percentile 1.556 miss (0.6, 1.5)
+- fine map: **grade A**, 454 of 458 held-out blocks: median **0.199**, p90 **0.4095**, max 1.055, over 1 voxel 2; outer windings 0.223 / 0.549; fitted blocks 0.0774 / 0.1705
+- fine map: terms ['rings'], stiffness 0.0316, helix None, steps [], left-out layers {'none': 0.2878, 'rings': 0.2637, 'helix': 0.2631, 'step': 0.2629}, odd blocks 0
+- same blocks without a map: median 2452.2055, max 5051.0153; slices only stretched: median 2503.8724, max 4957.0323
+- scale x y z [1.003436, 1.003564, 1.005791], largest tilt 3.9014 degrees, mirrored False, likeness 0.932, unsure 36, refused {'empty in the old volume': 124, 'not alike': 14}
+- reserved highest third: old z from 49712.0, new z from 12916.4 to 13023.1
+
+
+written to out/PHerc0814/20260309142202-20261223201937
