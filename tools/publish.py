@@ -1,0 +1,58 @@
+"""Fill maps/ and checks/ from measured runs: python tools/publish.py RESULTS_FOLDER RUN [RUN ...]
+
+A later run replaces an earlier one of the same pair of volumes. Pairs that end in a volume of 23 December 2026 go to
+maps/ if a map keeps the limits; if none does, only their numbers are listed. All other pairs are checks of the method."""
+
+import json
+import shutil
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from framemaps import report
+
+DAY = "20261223"
+root = Path(__file__).resolve().parent.parent
+results, runs = Path(sys.argv[1]), sys.argv[2:]
+newest = {}
+for run in runs:
+    for folder, facts in report.reports_in(results / f"run-{run}"):
+        pair = facts["pair"]
+        newest[pair["scroll"], pair["old"], pair["new"]] = (Path(folder), facts, run)
+
+shutil.rmtree(root / "maps", ignore_errors=True)
+shutil.rmtree(root / "checks", ignore_errors=True)
+samples, failed = {}, []
+for (scroll, old, new), (folder, facts, run) in sorted(newest.items()):
+    wanted = new.startswith(DAY)
+    if wanted and not facts["passed"]:
+        failed.append((scroll, old, new, facts))
+        continue
+    target = root / ("maps" if wanted else "checks") / scroll / f"{old}-{new}"
+    target.mkdir(parents=True)
+    for file in sorted(folder.iterdir()):
+        if wanted or file.name in ("report.json", "summary.md", "blocks.csv"):
+            shutil.copy(file, target / file.name)
+    entry = folder / "volume_transforms.json"
+    if wanted and entry.exists():
+        groups = samples.setdefault(scroll, {"sample": {"properties": {"volume_transforms": []}}})
+        groups["sample"]["properties"]["volume_transforms"] += json.loads(entry.read_text())
+
+text = ["# Maps", "", "Errors are the median and the 90th percentile over blocks kept out of the fit, in voxels of the "
+        "new volume. `(over)` marks a map over the limits (0.3 and 1); it is not given out.", "",
+        report.table(root / "maps")]
+if failed:
+    text += ["Measured, but no map kept the limits:", ""]
+    for scroll, old, new, facts in failed:
+        h = facts["fine_map"]["held_out"]
+        text.append(f"- {scroll} {old} to {new}: fine map {h['median']} / {h['p90']}")
+(root / "maps" / "README.md").write_text("\n".join(text) + "\n")
+(root / "maps" / "volume_transforms.json").write_text(json.dumps({"samples": samples}, indent=1, ensure_ascii=False))
+front = root / "README.md"
+words = front.read_text()
+if "<!-- table -->" in words:
+    before, rest = words.split("<!-- table -->", 1)
+    after = rest.split("<!-- end of table -->", 1)[1]
+    front.write_text(before + "<!-- table -->\n" + report.table(root / "maps") + "<!-- end of table -->" + after)
+print(f"{len(samples)} scrolls with a single matrix, {len(list((root / 'maps').rglob('fine_map.json')))} fine maps, "
+      f"{len(failed)} pairs without a map, {len(list((root / 'checks').rglob('report.json')))} checks")

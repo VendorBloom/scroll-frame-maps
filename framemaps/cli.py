@@ -8,7 +8,7 @@ import os
 import sys
 
 from . import catalogue, report, surfaces
-from .register import Settings, find
+from .register import Settings, find, swap_axes
 
 
 def pick(meta, scroll, old=None, new=None):
@@ -39,7 +39,7 @@ def run_find(args):
                   Settings(slabs=args.layers, per_slab=args.blocks, seed=args.seed, threads=args.threads),
                   say=lambda text: print(text, flush=True))
     read = sum(v.files.bytes for v in (a[0], b[0])) / 1e6
-    folder = os.path.join(args.out, args.scroll)
+    folder = os.path.join(args.out, args.scroll, f"{pair['old']}-{pair['new']}")
     facts = report.write(result, pair | {"megabytes_read": round(read)}, folder, published)
     print(report.summary(facts))
     print(f"written to {folder}")
@@ -76,6 +76,18 @@ def run_carry(args):
     else:
         done = {"points": surfaces.carry_points(through, args.source, args.target, args.order)}
     print(json.dumps(done | {"from": through.start, "to": through.end, "fine": through.fine is not None}))
+    return 0
+
+
+def run_entry(args):
+    """The single matrix of a measured scroll in the catalogue's form, also where it misses the limits."""
+    with open(args.report) as f:
+        facts = json.load(f)
+    m, h = swap_axes(facts["matrix"]["xyz_old_to_new"]), facts["matrix"]["held_out"]
+    with open(args.target, "w") as f:
+        json.dump(catalogue.entries(facts["pair"]["old"], facts["pair"]["new"], m), f, indent=2, ensure_ascii=False)
+    print(f"held-out error of this single matrix: median {h['median']}, 90th percentile {h['p90']} voxels"
+          + ("" if facts["matrix"]["passed"] else "; that is over our limits, the fine map is closer"))
     return 0
 
 
@@ -121,6 +133,11 @@ def main(argv=None):
     c.add_argument("--back", action="store_true", help="use the map the other way round")
     c.add_argument("--order", default="xyz", choices=["xyz", "zyx"], help="columns of a points table")
     c.set_defaults(run=run_carry)
+
+    c = commands.add_parser("entry", help="write the single matrix of a scroll in the catalogue's form")
+    c.add_argument("report", help="report.json of the scroll")
+    c.add_argument("target")
+    c.set_defaults(run=run_entry)
 
     c = commands.add_parser("table", help="the result table of all reports under a folder")
     c.add_argument("folder")

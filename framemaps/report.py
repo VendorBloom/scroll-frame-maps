@@ -95,7 +95,8 @@ def summary(facts):
                      f"fitted blocks {q['fitted']['median']} / {q['fitted']['p90']}"
                      + "".join(f"; {w}" for w in q["why_not"]))
     f = facts["fine_map"]
-    lines += [f"- bend: stiffness {f['stiffness']:.3g}, helix {f['helix']}",
+    lines += [f"- fine map: terms {f['terms']}, stiffness {f['stiffness']:.3g}, helix {f['helix']}, step {f['step']}, "
+              f"left-out layers {f['left_out_layers_mean']}, odd blocks {f['odd_blocks']}",
               f"- same blocks without a map: median {facts['without_map']['median']}, max {facts['without_map']['max']}; "
               f"slices only stretched: median {facts['slices_only_stretched']['median']}, "
               f"max {facts['slices_only_stretched']['max']}",
@@ -163,12 +164,21 @@ def table(root):
     """The result table of the front page, from every report under a folder."""
     def cell(q):
         h = q["held_out"]
-        return f"{h['median']:.2f} / {h['p90']:.2f}{'' if q['passed'] else ' ✗'}"
+        return f"{h['median']:.2f} / {h['p90']:.2f}" + ("" if q["passed"] else " (over)")
 
-    lines = ["|Scroll|Old volume|New volume|No map|Slices stretched|One matrix|Fine map|Helix|", "|---|---|---|---|---|---|---|---|"]
+    def found(f):
+        out = []
+        if f["helix"]:
+            low, high = f["helix"]["height_error"]
+            out.append(f"helix {low:+.1f} to {high:+.1f}")
+        if f["step"]:
+            out.append(f"{f['step']['jump_xyz'][2]:+.1f} slice at {f['step']['old_z']:.0f}")
+        return ", ".join(out)
+
+    lines = ["|Scroll|Old volume|New volume|No map|Slices stretched|One matrix|Fine map|Faults of the old volume|",
+             "|---|---|---|---|---|---|---|---|"]
     for _, q in reports_in(root):
-        h = q["fine_map"]["helix"]
         lines.append(f"|{q['pair']['scroll']}|{q['pair']['old']}|{q['pair']['new']}|{q['without_map']['median']:.1f}|"
                      f"{q['slices_only_stretched']['median']:.1f}|{cell(q['matrix'])}|{cell(q['fine_map'])}|"
-                     + (f"{h['height_error_from']:+.1f} to {h['height_error_to']:+.1f}|" if h else "|"))
+                     f"{found(q['fine_map'])}|")
     return "\n".join(lines) + "\n"

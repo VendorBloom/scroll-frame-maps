@@ -36,7 +36,7 @@ def load_map(path, old=None, new=None):
     with open(path) as f:
         data = json.load(f)
     if isinstance(data, dict) and data.get("form") == "framemaps-fine/1":
-        found = Map(data["matrix"], data["from_volume_id"], data["to_volume_id"], FineMap.read(data))
+        found = Map(data["matrix_xyz"], data["from_volume_id"], data["to_volume_id"], FineMap.read(data))
         return found.turned() if old == found.end or new == found.start else found
     if isinstance(data, dict) and "transformation_matrix" in data:
         return Map(data["transformation_matrix"], None, data.get("fixed_volume"))

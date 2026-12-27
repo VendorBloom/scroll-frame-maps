@@ -38,7 +38,7 @@ def test_known_map_is_found(name, tmp_path):
     error = worst_error(result.matrix, truth, SHAPE)
     print(f"{name}: worst corner {error:.3f} voxel, held-out median {result.matrix_facts['held_out']['median']}, "
           f"fine {result.fine_facts['held_out']['median']}")
-    assert result.fine.helix is None
+    assert not {"helix", "step"} & set(result.fine_facts["terms"])
     assert error < 0.15
     # What the held-out blocks say must be the truth as well: the reported error is not flattering.
     held = [f for f in result.blocks if f["held_out"] and f["why"] is None]
@@ -94,6 +94,16 @@ def test_a_smooth_bend_is_followed_by_the_fine_map_only(tmp_path):
     assert np.abs(result.fine.back(result.fine.there(p)) - p).max() < 1e-6
 
 
+def test_a_missing_slice_is_found_to_the_slice(tmp_path):
+    a, b = pair(about_centres(np.eye(3), SHAPE, SHAPE, (0.4, 1, 0)), SHAPE, SHAPE, seed=41)
+    torn = np.concatenate([a[:97], a[98:]])  # slice 97 is lost: 96 and 97 of the torn volume do not belong together
+    result = find(write_old(tmp_path / "old.zarr", torn), write_new(tmp_path / "new.zarr", b), wanted=Settings(**SMALL))
+    step = result.fine_facts["step"]
+    print(step, result.matrix_facts["held_out"], result.fine_facts["held_out"])
+    assert step["old_z"] == 96.5 and abs(step["jump_xyz"][2] - 1) < 0.25
+    assert result.fine_facts["passed"]
+
+
 def test_a_bend_that_no_map_can_follow_is_refused(tmp_path):
     old, new, _, _ = bent_pair(tmp_path, 4.0, 30)
     try:
@@ -120,7 +130,7 @@ def test_the_helix_of_a_wrong_pitch_is_found_and_written_down():
     fine, facts = fit_fine(p[~out], q[~out], layer[~out], least_absolute(p[~out], q[~out]), axis)
     error = np.linalg.norm(fine.there(p[out]) - q[out], axis=1)
     print(facts, np.percentile(error, [50, 90]))
-    assert abs(facts["helix"]["pitch_voxels"] - 1050) < 1
+    assert abs(facts["helix"]["pitch"] - 1050) < 1 and facts["step"] is None
     assert np.median(error) < 0.12 and np.percentile(error, 90) < 0.25
     again = FineMap.read(json.loads(json.dumps(fine.record("1", "2"))))
     assert np.abs(again.there(p) - fine.there(p)).max() < 1e-4

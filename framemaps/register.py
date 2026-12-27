@@ -475,6 +475,33 @@ def spread_of(errors):
             "over_1": int((errors > 1).sum())}
 
 
+def torn_slice(level, height, centres, reach=80, places=8):
+    """The exact place of a jump that the blocks put near `height`, or None if the slices do not show it.
+
+    Where a volume lacks a slice, two neighbouring slices are less alike than everywhere else around; where it
+    has one twice, more. Looked at in a few columns inside the scroll."""
+    edge = min(128, min(level.shape[1:]) // 3)
+    near = centres[np.argsort(np.abs(centres[:, 0] - height))[:places * 4]][::4]
+    low = int(height) - reach
+    alike = []
+    for _, y, x in near:
+        a = level.read((low, int(y) - edge // 2, int(x) - edge // 2),
+                       (low + 2 * reach, int(y) + edge // 2, int(x) + edge // 2)).astype(np.float32)
+        if (a == 0).mean() > 0.02:
+            continue
+        a = a.reshape(len(a), -1) - a.reshape(len(a), -1).mean(1, keepdims=True)
+        a /= np.linalg.norm(a, axis=1, keepdims=True) + 1e-9
+        alike.append((a[1:] * a[:-1]).sum(1))
+    if len(alike) < 2:
+        return None
+    alike = np.median(alike, axis=0)
+    off = np.zeros_like(alike)
+    off[1:-1] = alike[1:-1] - (alike[:-2] + alike[2:]) / 2
+    at = int(np.argmax(np.abs(off)))
+    clear = abs(off[at]) / (1.4826 * np.median(np.abs(off)) + 1e-6)
+    return (low + at + 0.5, round(float(clear), 1)) if clear > 8 else None
+
+
 def verdict(errors, asked, wanted):
     """What the held-out blocks say about a map, and whether it keeps the limits."""
     held = spread_of(errors)
@@ -551,10 +578,11 @@ def find(old, new, um_old=1.0, um_new=1.0, wanted=None, say=print):
     if len(into) < 20 or len(held) < 5:
         raise ValueError(f"only {len(good)} of {len(found)} blocks could be matched at full resolution")
     p, q = np.array([f["centre"] for f in into]), np.array([f["there"] for f in into])
-    wolves = lone_wolves(p, q - apply(least_absolute(p, q), p), limit=3.0)
+    wolves = lone_wolves(p, q - apply(least_absolute(p, q), p))
     m = least_absolute(p[~wolves], q[~wolves])
     axis = (np.array(levels_a[0].shape[1:]) - 1) / 2
-    fine, how = fit_fine(p, q, [f["slab"] for f in into], m, axis)
+    fine, how = fit_fine(p, q, [f["slab"] for f in into], m, axis,
+                         lambda height: torn_slice(levels_a[0], height, p))
     centres, places = np.array([f["centre"] for f in good]), np.array([f["there"] for f in good])
     for f, e, g in zip(good, np.linalg.norm(apply(m, centres) - places, axis=1),
                        np.linalg.norm(fine.there(centres) - places, axis=1)):
@@ -565,6 +593,6 @@ def find(old, new, um_old=1.0, um_new=1.0, wanted=None, say=print):
         {"fitted": spread_of([f["fine_error"] for f in into])} | how
     note(step="full resolution", blocks=len(found), usable=len(good), odd=int(wolves.sum()), held_out=len(held),
          matrix=[single["held_out"]["median"], single["held_out"]["p90"]],
-         fine=[bent["held_out"]["median"], bent["held_out"]["p90"]], helix=how["helix"],
+         fine=[bent["held_out"]["median"], bent["held_out"]["p90"]], terms=how["terms"],
          ncc=round(float(np.median([f["ncc"] for f in good])), 3))
     return Result(m, single, fine, bent, found, history, asdict(wanted))
